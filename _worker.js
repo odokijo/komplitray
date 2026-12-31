@@ -2,25 +2,26 @@
 import { connect } from 'cloudflare:sockets';
 
 // ==================== KONFIGURASI UTAMA ====================
-const CONFIG_UUID = 'd342d11e-d424-4583-b36e-524ab1f0afa4';
+const CONFIG_UUID = '07f73505-a0c1-59a8-a2cf-849ebbeb5c96';
 // ===========================================================
 
 const listBugs = [
-  'https://fb.com',
-  'https://twitter.com',
-  'https://garena.com',
-  'https://udemy.com',
-  'https://facebook.com',
-  'https://garena.com',
-  'https://iflix.com',
-  'https://ruangguru.com',
+  'investor.fb.com',
+  'help.twitter.com',
+  'poe.garena.com',
+  'www.udemy.com',
+  'graph.facebook.com',
+  'suporte.garena.com',
+  'live.iflix.com',
+  'io.ruangguru.com',
   'data.mt',
-  'https://naver.com',
-  'https://instagram.com',
-  'https://spotify.com',
-  'https://vuclip.com',
-  'https://vidio.com',
+  'ava.game.naver.com',
+  'graph.instagram.com',
+  'investors.spotify.com',
+  'zaintest.vuclip.com',
+  'quiz.int.vidio.com',
   'support.zoom.us',
+  'https://t.me/CFVPN_Kuncung',
 ];
 
 const listProxy = [
