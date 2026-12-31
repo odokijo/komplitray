@@ -1,8 +1,11 @@
+// <!--GAMFC-->version base on commit 841ed4e9ff121dde0ed6a56ae800c2e6c4f66056, time is 2024-04-16 18:02:37 UTC<!--GAMFC-END-->.
+// @ts-ignore
 import { connect } from 'cloudflare:sockets';
 
 // ==================== KONFIGURASI UTAMA ====================
 const CONFIG_UUID = '07f73505-a0c1-59a8-a2cf-849ebbeb5c96';
 // ===========================================================
+
 
 const listBugs = [
   'investor.fb.com',
@@ -12,7 +15,7 @@ const listBugs = [
   'graph.facebook.com',
   'suporte.garena.com',
   'live.iflix.com',
-  'io.ruangguru.com',
+  'io.ruangguru.com',=
   'data.mt',
   'ava.game.naver.com',
   'graph.instagram.com',
@@ -57,11 +60,14 @@ const listProxy = [
 ];
 
 const ROTATE_INTERVAL_MS = 300000;
+
 let proxyIP;
 let proxyPort;
 let randomProxy;
 let randomProxyPort;
 let lastRandomProxyUpdate = 0;
+
+/* ====== CEK STATUS PROXY NATIVE CLOUDFLARE (BEBAS ERROR 1001) ====== */
 
 async function checkProxyStatus(ip, port) {
   const startTime = Date.now();
@@ -71,25 +77,46 @@ async function checkProxyStatus(ip, port) {
       tcpSocket.opened,
       new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 4000)),
     ]);
+
     const delay = `${Date.now() - startTime} ms`;
     tcpSocket.close();
-    return { ip, port, proxyip: true, delay, asOrganization: 'Cloudflare Direct Socket', colo: { iata: 'CF-EDGE' } };
+
+    return {
+      ip: ip,
+      port: port,
+      proxyip: true,
+      delay: delay,
+      asOrganization: 'Cloudflare Direct Socket',
+      colo: { iata: 'CF-EDGE' },
+    };
   } catch (err) {
-    return { ip, port, proxyip: false, delay: null };
+    return {
+      ip: ip,
+      port: port,
+      proxyip: false,
+      delay: null,
+    };
   }
 }
 
 async function getActiveProxy() {
   const maxAttempts = Math.min(listProxy.length, 10);
   const tried = new Set();
+
   for (let i = 0; i < maxAttempts; i++) {
     if (tried.size >= listProxy.length) break;
+
     let idx;
-    do { idx = Math.floor(Math.random() * listProxy.length); } while (tried.has(idx));
+    do {
+      idx = Math.floor(Math.random() * listProxy.length);
+    } while (tried.has(idx));
     tried.add(idx);
+
     const entry = listProxy[idx];
     const data = await checkProxyStatus(entry.proxy, entry.port);
-    if (data && data.proxyip === true) return entry;
+    if (data && data.proxyip === true) {
+      return entry;
+    }
   }
   return listProxy[0];
 }
@@ -105,6 +132,8 @@ async function updateRandomProxy() {
   } catch (_) {}
 }
 
+/* ---------- MAIN WORKER ---------- */
+
 export default {
   async fetch(request, ctx) {
     try {
@@ -114,9 +143,21 @@ export default {
       proxyPort = undefined;
 
       if (url.pathname === '/') {
-        const hostName = request.headers.get('Host') || url.hostname;
-        const allConfig = await getAllConfigPage(hostName);
-        return new Response(allConfig, { status: 200, headers: { 'Content-Type': 'text/html;charset=utf-8' } });
+        try {
+          const hostName = request.headers.get('Host') || url.hostname;
+          const allConfig = await getAllConfigVless(hostName);
+          return new Response(allConfig, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html;charset=utf-8' },
+          });
+        } catch (e) {
+          return new Response(
+            '<h1>Error generating configs</h1><pre>' +
+              escapeHtml(String(e && e.stack ? e.stack : e)) +
+              '</pre>',
+            { status: 500, headers: { 'Content-Type': 'text/html;charset=utf-8' } }
+          );
+        }
       }
 
       if (upgradeHeader === 'websocket' && url.pathname === '/rotate') {
@@ -130,7 +171,7 @@ export default {
         }
         proxyIP = randomProxy;
         proxyPort = randomProxyPort;
-        return await multiProtocolWSHandler(request);
+        return await vlessOverWSHandler(request);
       }
 
       for (const entry of listProxy) {
@@ -142,7 +183,7 @@ export default {
       }
 
       if (upgradeHeader === 'websocket' && proxyIP) {
-        return await multiProtocolWSHandler(request);
+        return await vlessOverWSHandler(request);
       }
 
       const contentType = request.headers.get('content-type') || '';
@@ -152,44 +193,84 @@ export default {
 
       if (url.pathname === '/allstatus') {
         const results = {};
-        await Promise.all(listProxy.map(async (entry) => {
-          const data = await checkProxyStatus(entry.proxy, entry.port);
-          results[entry.path] = {
-            isp: entry.isp, country: entry.country, ip: entry.proxy, port: entry.port,
-            proxyStatus: data && data.proxyip === true ? 'ACTIVE' : 'INACTIVE',
-            delay: data ? data.delay : null,
-          };
-        }));
-        return new Response(JSON.stringify(results, null, 2), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+        await Promise.all(
+          listProxy.map(async (entry) => {
+            const data = await checkProxyStatus(entry.proxy, entry.port);
+            results[entry.path] = {
+              isp: entry.isp,
+              country: entry.country,
+              ip: entry.proxy,
+              port: entry.port,
+              proxyStatus: data && data.proxyip === true ? 'ACTIVE' : 'INACTIVE',
+              delay: data && data.delay ? data.delay : null,
+              asOrganization: data && data.asOrganization ? data.asOrganization : null,
+              colo: data && data.colo ? data.colo.iata : null,
+            };
+          })
+        );
+        return new Response(JSON.stringify(results, null, 2), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json;charset=utf-8' },
+        });
       }
 
       if (url.pathname === '/checkcustom' && request.method === 'POST') {
-        const body = await request.json();
-        const proxies = Array.isArray(body.proxies) ? body.proxies.slice(0, 10) : [];
-        const results = await Promise.all(proxies.map(async (item) => {
-          const data = await checkProxyStatus(item.ip, item.port);
-          return { ip: item.ip, port: item.port, proxyStatus: data && data.proxyip === true ? 'ACTIVE' : 'INACTIVE', delay: data ? data.delay : null };
-        }));
-        return new Response(JSON.stringify(results, null, 2), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+        try {
+          const body = await request.json();
+          const proxies = Array.isArray(body.proxies) ? body.proxies.slice(0, 10) : [];
+          const results = await Promise.all(
+            proxies.map(async (item) => {
+              const data = await checkProxyStatus(item.ip, item.port);
+              return {
+                ip: item.ip,
+                port: item.port,
+                proxyStatus: data && data.proxyip === true ? 'ACTIVE' : 'INACTIVE',
+                delay: data && data.delay ? data.delay : null,
+              };
+            })
+          );
+          return new Response(JSON.stringify(results, null, 2), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json;charset=utf-8' },
+          });
+        } catch (err) {
+          return new Response(JSON.stringify({ error: String(err) }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json;charset=utf-8' },
+          });
+        }
       }
 
       if (proxyIP) {
         const data = await checkProxyStatus(proxyIP, proxyPort);
-        return new Response(JSON.stringify({
-          ip: data.ip || proxyIP, port: data.port || proxyPort,
-          proxyStatus: data.proxyip === true ? 'ACTIVE' : 'INACTIVE', delay: data.delay || null
-        }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+        if (data) {
+          const result = {
+            ip: data.ip || proxyIP,
+            port: data.port || proxyPort,
+            proxyStatus: data.proxyip === true ? 'ACTIVE' : 'INACTIVE',
+            delay: data.delay || null,
+            asOrganization: data.asOrganization || null,
+            colo: data.colo || null,
+          };
+          return new Response(JSON.stringify(result, null, 2), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json;charset=utf-8' },
+          });
+        }
       }
 
       return fetch(request);
     } catch (err) {
-      return new Response('Worker error: ' + (err && err.stack ? err.stack : String(err)), { status: 500 });
+      const msg = err && err.stack ? err.stack : String(err);
+      return new Response('Worker error: ' + msg, { status: 500 });
     }
   },
 };
 
 function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return s.replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
+  );
 }
 
 function toBase64(str) {
@@ -199,151 +280,802 @@ function toBase64(str) {
   return btoa(bin);
 }
 
-/* ---------- CONFIG PAGE (VLESS + VMESS + TROJAN + CLASH + GRPC) ---------- */
+/* ---------- CONFIG PAGE ---------- */
 
-async function getAllConfigPage(hostName) {
-  let vlessConfigs = '', vmessConfigs = '', trojanConfigs = '', clashConfigs = '', grpcConfigs = '';
-  const defaultBug = listBugs[0];
+async function getAllConfigVless(hostName) {
+  try {
+    let vlessConfigs = '';
+    let vmessConfigs = '';
+    let trojanConfigs = '';
+    let clashConfigs = '';
+    let grpcConfigs = '';
+    const defaultBug = listBugs[0];
 
-  for (const entry of listProxy) {
-    const { path, port, country, isp } = entry;
-    const pathFixed = encodeURIComponent(path);
-    const label = `${isp} (${country})-p${port}`;
+    for (const entry of listProxy) {
+      const { path, port, country, isp } = entry;
+      const pathFixed = encodeURIComponent(path);
+      const label = `${isp} (${country})-p${port}`;
+      const uuidTls = generateUUIDv4();
+      const uuidNtls = generateUUIDv4();
 
-    // 1. VLESS
-    const vlessTls = `vless://${CONFIG_UUID}@${hostName}:443?encryption=none&security=tls&sni=${hostName}&fp=randomized&type=ws&host=${hostName}&path=${pathFixed}#${encodeURIComponent(label + '-VLESS')}`;
-    const vlessNtls = `vless://${CONFIG_UUID}@${hostName}:80?path=${pathFixed}&security=none&encryption=none&host=${hostName}&fp=randomized&type=ws&sni=${hostName}#${encodeURIComponent(label + '-VLESS-NTLS')}`;
+      // 1. VLESS
+      const vlessTls = `vless://${uuidTls}\u0040${hostName}:443?encryption=none&security=tls&sni=${hostName}&fp=randomized&type=ws&host=${hostName}&path=${pathFixed}#${label}`;
+      const vlessNtls = `vless://${uuidNtls}\u0040${hostName}:80?path=${pathFixed}&security=none&encryption=none&host=${hostName}&fp=randomized&type=ws&sni=${hostName}#${label}`;
+      const vlessTlsFixed = vlessTls.replace(/ /g, '+');
+      const vlessNtlsFixed = vlessNtls.replace(/ /g, '+');
 
-    // 2. VMESS
-    const vmessTlsObj = { v: "2", ps: `${label}-VMESS`, add: hostName, port: "443", id: CONFIG_UUID, aid: "0", scy: "zero", net: "ws", type: "none", host: hostName, path: path, tls: "tls", sni: hostName, fp: "randomized" };
-    const vmessNtlsObj = { v: "2", ps: `${label}-VMESS-NTLS`, add: hostName, port: "80", id: CONFIG_UUID, aid: "0", scy: "zero", net: "ws", type: "none", host: hostName, path: path, tls: "", sni: "" };
-    const vmessTls = 'vmess://' + toBase64(JSON.stringify(vmessTlsObj));
-    const vmessNtls = 'vmess://' + toBase64(JSON.stringify(vmessNtlsObj));
+      // 2. VMESS (memakai CONFIG_UUID)
+      const vmessTlsObj = { v: "2", ps: `${label}-VMESS`, add: hostName, port: "443", id: CONFIG_UUID, aid: "0", scy: "zero", net: "ws", type: "none", host: hostName, path: path, tls: "tls", sni: hostName, fp: "randomized" };
+      const vmessNtlsObj = { v: "2", ps: `${label}-VMESS-NTLS`, add: hostName, port: "80", id: CONFIG_UUID, aid: "0", scy: "zero", net: "ws", type: "none", host: hostName, path: path, tls: "", sni: "" };
+      const vmessTls = 'vmess://' + toBase64(JSON.stringify(vmessTlsObj));
+      const vmessNtls = 'vmess://' + toBase64(JSON.stringify(vmessNtlsObj));
 
-    // 3. TROJAN
-    const trojanTls = `trojan://${CONFIG_UUID}@${hostName}:443?security=tls&sni=${hostName}&fp=randomized&type=ws&host=${hostName}&path=${pathFixed}#${encodeURIComponent(label + '-TROJAN')}`;
+      // 3. TROJAN (memakai CONFIG_UUID)
+      const trojanTls = `trojan://${CONFIG_UUID}\u0040${hostName}:443?security=tls&sni=${hostName}&fp=randomized&type=ws&host=${hostName}&path=${pathFixed}#${label}-TROJAN`.replace(/ /g, '+');
 
-    // 4. CLASH
-    const clashConfTls = `- name: ${label}\n  server: ${hostName}\n  port: 443\n  type: vless\n  uuid: ${CONFIG_UUID}\n  cipher: auto\n  tls: true\n  udp: true\n  skip-cert-verify: true\n  network: ws\n  servername: ${hostName}\n  ws-opts:\n    path: ${path}\n    headers:\n      Host: ${hostName}`;
+      // 4. CLASH
+      const clashConfTls = [
+        `- name: ${label}`,
+        `  server: ${hostName}`,
+        `  port: 443`,
+        `  type: vless`,
+        `  uuid: ${uuidTls}`,
+        `  cipher: auto`,
+        `  tls: true`,
+        `  udp: true`,
+        `  skip-cert-verify: true`,
+        `  network: ws`,
+        `  servername: ${hostName}`,
+        `  ws-opts:`,
+        `    path: ${path}`,
+        `    headers:`,
+        `      Host: ${hostName}`
+      ].join('\n');
 
-    // 5. gRPC
-    const serviceNameClean = path.replace(/^\//, '');
-    const vlessGrpcWildcard = `vless://${CONFIG_UUID}@${defaultBug}:443?encryption=none&security=tls&sni=${defaultBug}.${hostName}&fp=randomized&type=grpc&serviceName=${serviceNameClean}#${encodeURIComponent(label + '-gRPC')}`;
+      const clashConfNtls = [
+        `- name: ${label}`,
+        `  server: ${hostName}`,
+        `  port: 80`,
+        `  type: vless`,
+        `  uuid: ${uuidNtls}`,
+        `  cipher: auto`,
+        `  tls: false`,
+        `  udp: true`,
+        `  skip-cert-verify: true`,
+        `  network: ws`,
+        `  ws-opts:`,
+        `    path: ${path}`,
+        `    headers:`,
+        `      Host: ${hostName}`
+      ].join('\n');
 
-    vlessConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show vless', 'hide vless')">Show Vless</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config ws-item" data-template="${vlessTls}">${vlessTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div><div class="config-block"><h3>NTLS:</h3><p class="config ws-item" data-template="${vlessNtls}">${vlessNtls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
+      clashConfigs += `
+<div style="display: none;">
+   <textarea class="clash-textarea" id="clashTls${path}">${clashConfTls}</textarea>
+</div>
+<div style="display: none;">
+   <textarea class="clash-textarea" id="clashNtls${path}">${clashConfNtls}</textarea>
+</div>
+<div class="config-section">
+    <p><strong>ISP:</strong> ${label}</p>
+    <hr />
+    <div class="config-toggle">
+       <button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button>
+       <button class="button" onclick="toggleConfig(this, 'show clash', 'hide clash')">Show Clash</button>
+       <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config" id="clashDisplayTls${path}">${clashConfTls}</p>
+                <button class="button" onclick='copyClash("clashTls${path}")'><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+            <hr />
+            <div class="config-block">
+                <h3>NTLS:</h3>
+                <p class="config" id="clashDisplayNtls${path}">${clashConfNtls}</p>
+                <button class="button" onclick='copyClash("clashNtls${path}")'><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
 
-    vmessConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show vmess', 'hide vmess')">Show VMess</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessTlsObj))}">${vmessTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div><div class="config-block"><h3>NTLS:</h3><p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessNtlsObj))}">${vmessNtls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
+      vlessConfigs += `
+<div class="config-section">
+    <p><strong>ISP:</strong> ${label}</p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button>
+        <button class="button" onclick="toggleConfig(this, 'show vless', 'hide vless')">Show Vless</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config vless-item" data-template="${vlessTlsFixed}">${vlessTlsFixed}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+            <hr />
+            <div class="config-block">
+                <h3>NTLS:</h3>
+                <p class="config vless-item" data-template="${vlessNtlsFixed}">${vlessNtlsFixed}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
 
-    trojanConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show trojan', 'hide trojan')">Show Trojan</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config ws-item" data-template="${trojanTls}">${trojanTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
+      vmessConfigs += `
+<div class="config-section">
+    <p><strong>ISP:</strong> ${label}</p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button>
+        <button class="button" onclick="toggleConfig(this, 'show vmess', 'hide vmess')">Show VMess</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessTlsObj))}">${vmessTls}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+            <hr />
+            <div class="config-block">
+                <h3>NTLS:</h3>
+                <p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessNtlsObj))}">${vmessNtls}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
 
-    clashConfigs += `<div style="display:none;"><textarea class="clash-textarea" id="clashTls${path}">${clashConfTls}</textarea></div><div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show clash', 'hide clash')">Show Clash</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config" id="clashDisplayTls${path}">${clashConfTls}</p><button class="button" onclick='copyClash("clashTls${path}")'>Copy</button></div></div></div></div><hr class="config-divider" />`;
+      trojanConfigs += `
+<div class="config-section">
+    <p><strong>ISP:</strong> ${label}</p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button>
+        <button class="button" onclick="toggleConfig(this, 'show trojan', 'hide trojan')">Show Trojan</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config vless-item" data-template="${trojanTls}">${trojanTls}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
 
-    grpcConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label} (gRPC Wildcard)</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show grpc', 'hide grpc')">Show gRPC</button><div class="config-content"><div class="config-block"><h3>VLESS gRPC:</h3><p class="config grpc-item" data-host="${hostName}" data-template="${vlessGrpcWildcard}">${vlessGrpcWildcard}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
+      const uuidGrpc = generateUUIDv4();
+      const serviceNameClean = path.replace(/^\//, '');
+      const vlessGrpcWildcard = `vless://${uuidGrpc}\u0040${defaultBug}:443?encryption=none&security=tls&sni=${defaultBug}.${hostName}&fp=randomized&type=grpc&serviceName=${serviceNameClean}#${label}-gRPC`.replace(/ /g, '+');
+
+      grpcConfigs += `
+<div class="config-section">
+    <p><strong>ISP:</strong> ${label} (gRPC Wildcard)</p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button>
+        <button class="button" onclick="toggleConfig(this, 'show grpc', 'hide grpc')">Show gRPC</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>VLESS gRPC (TLS + Wildcard):</h3>
+                <p class="config grpc-item" data-host="${hostName}" data-template="${vlessGrpcWildcard}">${vlessGrpcWildcard}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
+    }
+
+    const uuidRotTls = generateUUIDv4();
+    const uuidRotNtls = generateUUIDv4();
+    const vlessTlsRotate = `vless://${uuidRotTls}\u0040${hostName}:443?encryption=none&security=tls&sni=${hostName}&fp=randomized&type=ws&host=${hostName}&path=%2Frotate#ROTATE+PROXY`;
+    const vlessNtlsRotate = `vless://${uuidRotNtls}\u0040${hostName}:80?path=%2Frotate&security=none&encryption=none&host=${hostName}&fp=randomized&type=ws&sni=${hostName}#ROTATE+PROXY`;
+
+    const vmessTlsRotateObj = { v: "2", ps: "ROTATE PROXY-VMESS", add: hostName, port: "443", id: CONFIG_UUID, aid: "0", scy: "zero", net: "ws", type: "none", host: hostName, path: "/rotate", tls: "tls", sni: hostName, fp: "randomized" };
+    const vmessNtlsRotateObj = { v: "2", ps: "ROTATE PROXY-VMESS-NTLS", add: hostName, port: "80", id: CONFIG_UUID, aid: "0", scy: "zero", net: "ws", type: "none", host: hostName, path: "/rotate", tls: "", sni: "" };
+    const vmessTlsRotate = 'vmess://' + toBase64(JSON.stringify(vmessTlsRotateObj));
+    const vmessNtlsRotate = 'vmess://' + toBase64(JSON.stringify(vmessNtlsRotateObj));
+    const trojanTlsRotate = `trojan://${CONFIG_UUID}\u0040${hostName}:443?security=tls&sni=${hostName}&fp=randomized&type=ws&host=${hostName}&path=%2Frotate#ROTATE+PROXY-TROJAN`;
+
+    const clashConfTlsRotate = [
+      `- name: ROTATE PROXY`,
+      `  server: ${hostName}`,
+      `  port: 443`,
+      `  type: vless`,
+      `  uuid: ${uuidRotTls}`,
+      `  cipher: auto`,
+      `  tls: true`,
+      `  udp: true`,
+      `  skip-cert-verify: true`,
+      `  network: ws`,
+      `  servername: ${hostName}`,
+      `  ws-opts:`,
+      `    path: /rotate`,
+      `    headers:`,
+      `      Host: ${hostName}`
+    ].join('\n');
+
+    const clashConfNtlsRotate = [
+      `- name: ROTATE PROXY`,
+      `  server: ${hostName}`,
+      `  port: 80`,
+      `  type: vless`,
+      `  uuid: ${uuidRotNtls}`,
+      `  cipher: auto`,
+      `  tls: false`,
+      `  udp: true`,
+      `  skip-cert-verify: true`,
+      `  network: ws`,
+      `  ws-opts:`,
+      `    path: /rotate`,
+      `    headers:`,
+      `      Host: ${hostName}`
+    ].join('\n');
+
+    const clashConfigsRotate = `
+<div style="display: none;">
+   <textarea class="clash-textarea" id="clashTls/rotate">${clashConfTlsRotate}</textarea>
+</div>
+<div style="display: none;">
+   <textarea class="clash-textarea" id="clashNtls/rotate">${clashConfNtlsRotate}</textarea>
+</div>
+<div class="config-section">
+    <p><strong>ISP:</strong> ROTATE PROXY (5min) </p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="toggleConfig(this, 'show clash', 'hide clash')">Show Clash</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config" id="clashDisplayTls/rotate">${clashConfTlsRotate}</p>
+                <button class="button" onclick='copyClash("clashTls/rotate")'><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+            <hr />
+            <div class="config-block">
+                <h3>NTLS:</h3>
+                <p class="config" id="clashDisplayNtls/rotate">${clashConfNtlsRotate}</p>
+                <button class="button" onclick='copyClash("clashNtls/rotate")'><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
+
+    const vlessConfigsRotate = `
+<div class="config-section">
+    <p><strong>ISP:</strong> ROTATE PROXY (5min) </p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="toggleConfig(this, 'show vless', 'hide vless')">Show Vless</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config vless-item" data-template="${vlessTlsRotate}">${vlessTlsRotate}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+            <hr />
+            <div class="config-block">
+                <h3>NTLS:</h3>
+                <p class="config vless-item" data-template="${vlessNtlsRotate}">${vlessNtlsRotate}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
+
+    const vmessConfigsRotate = `
+<div class="config-section">
+    <p><strong>ISP:</strong> ROTATE PROXY (5min) </p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="toggleConfig(this, 'show vmess', 'hide vmess')">Show VMess</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessTlsRotateObj))}">${vmessTlsRotate}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+            <hr />
+            <div class="config-block">
+                <h3>NTLS:</h3>
+                <p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessNtlsRotateObj))}">${vmessNtlsRotate}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
+
+    const trojanConfigsRotate = `
+<div class="config-section">
+    <p><strong>ISP:</strong> ROTATE PROXY (5min) </p>
+    <hr />
+    <div class="config-toggle">
+        <button class="button" onclick="toggleConfig(this, 'show trojan', 'hide trojan')">Show Trojan</button>
+        <div class="config-content">
+            <div class="config-block">
+                <h3>TLS:</h3>
+                <p class="config vless-item" data-template="${trojanTlsRotate}">${trojanTlsRotate}</p>
+                <button class="button" onclick="copyFromPrevP(this)"><i class="fa fa-clipboard"></i>Copy</button>
+            </div>
+        </div>
+    </div>
+</div>
+<hr class="config-divider" />
+`;
+
+    const bugList = listBugs
+      .map(
+        (bug, index) =>
+          `<li><span><span class="domain-number">${index + 1}</span> ${bug}</span> <button class="button" onclick='applyAndCopyBug("${bug}")'><i class="fa fa-clipboard"></i>Copy & Apply</button></li>`
+      )
+      .join('');
+
+    const htmlConfigs = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>|| VLESS | VMESS | TROJAN | CLASH | GRPC ||</title>
+    <style>
+        body {
+            margin: 0; padding: 0; font-family: 'Poppins', sans-serif;
+            background: #0f172a;
+            color: #f5f5f5;
+            display: flex; align-items: center; flex-direction: column;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1200px; width: 85%; margin: 30px auto;
+            background: rgba(0, 0, 0, 0.6); border-radius: 15px; padding: 30px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+        }
+        .overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 15, 15, 0.45); z-index: -1;
+        }
+        .header { text-align: center; margin-bottom: 25px; }
+        .header h1 {
+            font-size: 32px; color: #00a8ff; margin: 0;
+            font-weight: 700; text-transform: uppercase; letter-spacing: 3px;
+        }
+        .bug-indicator {
+            text-align: center; margin-bottom: 20px; padding: 10px;
+            background: rgba(0, 168, 255, 0.15); border: 1px solid #00a8ff;
+            border-radius: 8px; font-size: 13px;
+        }
+        .nav-buttons { display: flex; justify-content: center; margin-bottom: 30px; gap: 12px; flex-wrap: wrap; }
+        .nav-buttons .button {
+            background-color: transparent; border: 2px solid #00a8ff;
+            color: #00a8ff; padding: 8px 16px; font-size: 12px; border-radius: 5px;
+            cursor: pointer; transition: all 0.3s ease; text-transform: uppercase; letter-spacing: 1px;
+        }
+        .nav-buttons .button:hover { background-color: #00a8ff; color: #fff; }
+        .content { display: none; }
+        .content.active { display: block; }
+        .config-section {
+            background: rgba(255, 255, 255, 0.08); padding: 20px;
+            border-radius: 12px; margin-bottom: 20px;
+        }
+        .config-section h3 { margin-top: 0; color: #e1b12c; font-size: 20px; }
+        .config-section p { color: #f5f5f5; font-size: 15px; }
+        .config-content { display: none; margin-top: 15px; }
+        .config-content.active { display: block; }
+        .config-block {
+            margin-bottom: 15px; padding: 15px; border-radius: 10px;
+            background-color: rgba(0, 0, 0, 0.3);
+        }
+        .config {
+            background-color: rgba(0, 0, 0, 0.35); padding: 12px; border-radius: 5px;
+            border: 1px solid #00a8ff; color: #f5f5f5; word-wrap: break-word;
+            white-space: pre-wrap; font-family: 'Courier New', Courier, monospace; font-size: 13px;
+        }
+        .button {
+            background-color: transparent; border: 1.5px solid #00a8ff; color: #00a8ff;
+            padding: 6px 12px; font-size: 11px; border-radius: 4px; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center;
+            transition: all 0.3s ease; text-transform: uppercase; letter-spacing: 1px; margin-right: 6px;
+        }
+        .button i { margin-right: 5px; }
+        .button:hover { background-color: #00a8ff; color: #fff; }
+        .config-divider {
+            border: none; height: 1px;
+            background: linear-gradient(to right, transparent, rgba(255,255,255,0.4), transparent); margin: 25px 0;
+        }
+        .domain-list {
+            color: #f5f5f5; font-size: 13px; list-style: none; padding-left: 0;
+        }
+        .domain-list li {
+            background: rgba(255, 255, 255, 0.08); padding: 10px 15px; border-radius: 8px;
+            margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;
+        }
+        .domain-number { font-weight: bold; color: #00a8ff; margin-right: 10px; }
+        .footer-checker {
+            margin-top: 40px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.2);
+            text-align: center;
+        }
+        .status-box {
+            display: none; margin-top: 20px; text-align: left;
+            background: rgba(0, 0, 0, 0.75); border: 1.5px solid #00a8ff;
+            border-radius: 10px; padding: 20px; max-height: 400px; overflow-y: auto;
+            font-family: 'Courier New', Courier, monospace; font-size: 13px;
+        }
+        .status-row {
+            display: flex; justify-content: space-between; padding: 6px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .badge-active { color: #2ecc71; font-weight: bold; }
+        .badge-inactive { color: #e74c3c; font-weight: bold; }
+        .watermark {
+            margin-top: 20px; font-size: 0.85rem; color: rgba(255, 255, 255, 0.6);
+            font-weight: bold; text-align: center;
+        }
+        .watermark a { color: #ffa500; text-decoration: none; }
+    </style>
+            <h1>VLESS VMESS TROJAN CLASH GRPC</h1>
+        </div>
+        <div class="bug-indicator">
+            <strong>Active Server/Bug:</strong> <span id="currentBugLabel">${hostName} (Default)</span>
+            <button class="button" style="margin-left: 10px;" onclick="resetBug()">Reset Default</button>
+        </div>
+        
+        <div class="nav-buttons">
+            <button class="button" onclick="showContent('vless')">List Vless</button>
+            <button class="button" onclick="showContent('vmess')">List VMess</button>
+            <button class="button" onclick="showContent('trojan')">List Trojan</button>
+            <button class="button" onclick="showContent('clash')">List Clash</button>
+            <button class="button" onclick="showContent('grpc')">List gRPC</button>
+            <button class="button" onclick="showContent('domains')">List BUG or Wildcard</button>
+        </div>
+
+        <div id="vless" class="content active">
+            ${vlessConfigs}
+            ${vlessConfigsRotate}
+        </div>
+        <div id="vmess" class="content">
+            ${vmessConfigs}
+            ${vmessConfigsRotate}
+        </div>
+        <div id="trojan" class="content">
+            ${trojanConfigs}
+            ${trojanConfigsRotate}
+        </div>
+        <div id="clash" class="content">
+            ${clashConfigs}
+            ${clashConfigsRotate}
+        </div>
+        <div id="grpc" class="content">
+            <div style="background: rgba(0, 168, 255, 0.15); border: 1px solid #00a8ff; border-radius: 8px; padding: 12px; margin-bottom: 20px; font-size: 13px; text-align: center;">
+                <strong>Info gRPC:</strong> Konfigurasi gRPC di bawah ini otomatis menggunakan mode <strong>Wildcard</strong> (pilih bug di tab <em>List BUG or Wildcard</em> untuk mengganti subdomainnya).
+            </div>
+            ${grpcConfigs}
+        </div>
+        <div id="domains" class="content">
+            <ul class="domain-list">
+                ${bugList}
+            </ul>
+        </div>
+
+        <div class="footer-checker">
+            <button id="btnCheckAll" class="button" style="padding: 10px 20px; font-size: 13px;" onclick="checkAllProxies()">
+                <i class="fa fa-server"></i> Check All Status
+            </button>
+            <div id="allStatusBox" class="status-box"></div>
+
+            <div style="margin-top: 30px; padding-top: 20px; border-top: 1px dashed rgba(255,255,255,0.2);">
+                <h3 style="color: #00a8ff; margin-bottom: 10px; font-size: 16px;">Cek Manual Proxy (Maksimal 10 Proxy)</h3>
+                <textarea id="manualProxyInput" rows="5" placeholder="Masukkan IP:PORT (1 per baris, maks. 10)&#10;Contoh:&#10;103.150.192.28:443&#10;103.169.206.90:2053" style="width: 100%; max-width: 500px; box-sizing: border-box; background: rgba(0, 0, 0, 0.5); border: 1px solid #00a8ff; border-radius: 8px; color: #f5f5f5; padding: 12px; font-family: 'Courier New', monospace; font-size: 13px; resize: vertical;"></textarea>
+                <br />
+                <button id="btnCheckManual" class="button" style="margin-top: 10px; padding: 10px 20px; font-size: 13px;" onclick="checkManualProxies()">
+                    <i class="fa fa-search"></i> Check Manual Proxy
+                </button>
+                <div id="manualStatusBox" class="status-box"></div>
+            </div>
+        </div>
+    </div>
+
+    <div style="background: rgba(0, 0, 0, 0.85); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 10px; padding: 15px 25px; margin: 20px auto; max-width: 500px; text-align: center;">
+      <div class="watermark" style="margin-top: 0;">Link telegram © <a href="https://t.me" target="_blank">kuncung</a></div>
+
+      <div class="watermark" style="margin-top: 12px;">
+        Link CONVERT to Clash
+        <a href="https://netq.me" target="_blank" style="display: block; margin-top: 6px; line-height: 1.6;">
+          convert to singbox bfr/bfm<br />
+          singbox nekoclash<br />
+          proxy-openclash<br />
+          openclash config
+        </a>
+      </div>
+    </div>
+    <br /><br />
+
+    <` + `script>
+        const WORKER_HOST = "${hostName}";
+
+        function showToast(msg, bg = '#00a8ff') {
+            const alertBox = document.createElement('div');
+            alertBox.textContent = msg;
+            alertBox.style.position = 'fixed';
+            alertBox.style.bottom = '20px';
+            alertBox.style.right = '20px';
+            alertBox.style.backgroundColor = bg;
+            alertBox.style.color = '#fff';
+            alertBox.style.padding = '10px 20px';
+            alertBox.style.borderRadius = '6px';
+            alertBox.style.boxShadow = '0 4px 10px rgba(0,0,0,0.3)';
+            alertBox.style.zIndex = '9999';
+            alertBox.style.opacity = '0';
+            alertBox.style.transition = 'opacity 0.3s ease-in-out';
+            document.body.appendChild(alertBox);
+            setTimeout(() => { alertBox.style.opacity = '1'; }, 50);
+            setTimeout(() => {
+                alertBox.style.opacity = '0';
+                setTimeout(() => { document.body.removeChild(alertBox); }, 400);
+            }, 2500);
+        }
+
+        function showContent(contentId) {
+            const contents = document.querySelectorAll('.content');
+            contents.forEach(content => content.classList.remove('active'));
+            document.getElementById(contentId).classList.add('active');
+        }
+
+        function copyFromPrevP(button) {
+            const text = button.previousElementSibling.textContent.trim();
+            navigator.clipboard.writeText(text).then(() => {
+                showToast("Config copied to clipboard!");
+            });
+        }
+
+        function copyClash(elementId) {
+            const text = document.getElementById(elementId).value;
+            navigator.clipboard.writeText(text).then(() => {
+                showToast("Clash config copied to clipboard!");
+            });
+        }
+
+        function applyAndCopyBug(bugDomain) {
+            const cleanBug = bugDomain.trim();
+
+            navigator.clipboard.writeText(cleanBug).then(() => {
+                showToast("Bug '" + cleanBug + "' disalin & diterapkan ke semua config!");
+            });
+
+            document.getElementById('currentBugLabel').textContent = cleanBug;
+
+            document.querySelectorAll('.vless-item').forEach(el => {
+                const original = el.getAttribute('data-template');
+                let updated = original.replace('@' + WORKER_HOST + ':', '@' + cleanBug + ':');
+                updated = updated.replace('sni=' + WORKER_HOST, 'sni=' + cleanBug);
+                el.textContent = updated;
+            });
+
+            document.querySelectorAll('.vmess-item').forEach(el => {
+                const obj = JSON.parse(el.getAttribute('data-raw'));
+                obj.add = cleanBug;
+                if (obj.tls === 'tls') obj.sni = cleanBug;
+                el.textContent = 'vmess://' + btoa(JSON.stringify(obj));
+            });
+
+            document.querySelectorAll('.grpc-item').forEach(el => {
+                const original = el.getAttribute('data-template');
+                const workerHost = el.getAttribute('data-host');
+                let updated = original.replace(/@[^:]+:/, '@' + cleanBug + ':');
+                updated = updated.replace(/sni=[^&]+/, 'sni=' + cleanBug + '.' + workerHost);
+                el.textContent = updated;
+            });
+
+            document.querySelectorAll('.clash-textarea').forEach(ta => {
+                if (!ta.getAttribute('data-original')) {
+                    ta.setAttribute('data-original', ta.value);
+                }
+                let updated = ta.getAttribute('data-original');
+                updated = updated.replace('server: ' + WORKER_HOST, 'server: ' + cleanBug);
+                updated = updated.replace('servername: ' + WORKER_HOST, 'servername: ' + cleanBug);
+                ta.value = updated;
+
+                const displayId = ta.id.replace('clashTls', 'clashDisplayTls').replace('clashNtls', 'clashDisplayNtls');
+                const displayEl = document.getElementById(displayId);
+                if (displayEl) displayEl.textContent = updated;
+            });
+        }
+
+        function resetBug() {
+            applyAndCopyBug(WORKER_HOST);
+            document.getElementById('currentBugLabel').textContent = WORKER_HOST + " (Default)";
+            showToast("Konfigurasi dikembalikan ke default!");
+        }
+
+        function fetchAndDisplayAlert(path) {
+            showToast("Checking " + path + "...", "#f39c12");
+            fetch(path).then(response => {
+                if (!response.ok) throw new Error('HTTP error! Status: ' + response.status);
+                return response.json();
+            }).then(data => {
+                const proxyStatus = data.proxyStatus || "Unknown";
+                const delay = data.delay ? ' (' + data.delay + ')' : '';
+                const bg = proxyStatus === 'ACTIVE' ? '#27ae60' : '#c0392b';
+                showToast(path + ' -> ' + proxyStatus + delay, bg);
+            }).catch(() => {
+                showToast("Failed to check status.", "#c0392b");
+            });
+        }
+
+        function checkAllProxies() {
+            const btn = document.getElementById('btnCheckAll');
+            const box = document.getElementById('allStatusBox');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Checking All Proxies...';
+            box.style.display = 'block';
+            box.innerHTML = 'Sedang mengecek seluruh 30 server proxy, mohon tunggu sekitar 4 detik...';
+
+            fetch('/allstatus')
+                .then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                })
+                .then(data => {
+                    let html = '';
+                    let activeCount = 0;
+                    const entries = Object.entries(data);
+
+                    entries.forEach(([path, info]) => {
+                        const isActive = info.proxyStatus === 'ACTIVE';
+                        if (isActive) activeCount++;
+                        const badgeClass = isActive ? 'badge-active' : 'badge-inactive';
+                        const delayText = info.delay ? info.delay : 'Timeout';
+                        html += '<div class="status-row">' +
+                            '<span><strong>[' + path + ']</strong> ' + info.isp + ' (' + info.ip + ':' + info.port + ')</span>' +
+                            '<span class="' + badgeClass + '">' + info.proxyStatus + ' - ' + delayText + '</span>' +
+                            '</div>';
+                    });
+
+                    const summary = '<div style="margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #00a8ff; color: #00a8ff; font-weight: bold;">' +
+                        'Total Proxy: ' + entries.length + ' | Active: ' + activeCount + ' | Inactive: ' + (entries.length - activeCount) +
+                        '</div>';
+
+                    box.innerHTML = summary + html;
+                })
+                .catch(err => {
+                    box.innerHTML = '<div style="color: #e74c3c;">Gagal memuat status: ' + err.message + '</div>';
+                })
+                .finally(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fa fa-server"></i> Check All Status';
+                });
+        }
+
+        function checkManualProxies() {
+            const input = document.getElementById('manualProxyInput').value.trim();
+            const btn = document.getElementById('btnCheckManual');
+            const box = document.getElementById('manualStatusBox');
+
+            if (!input) {
+                showToast("Masukkan minimal 1 IP:PORT!", "#c0392b");
+                return;
+            }
+
+            const lines = input.split('\\n').map(l => l.trim()).filter(l => l !== '');
+            if (lines.length > 10) {
+                showToast("Maksimal 10 proxy sekaligus!", "#c0392b");
+                return;
+            }
+
+            const parsedProxies = [];
+            for (const line of lines) {
+                const parts = line.split(':');
+                if (parts.length !== 2 || !parts[0] || isNaN(Number(parts[1]))) {
+                    showToast("Format salah pada: " + line + " (Gunakan IP:PORT)", "#c0392b");
+                    return;
+                }
+                parsedProxies.push({ ip: parts[0].trim(), port: Number(parts[1].trim()) });
+            }
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Checking...';
+            box.style.display = 'block';
+            box.innerHTML = 'Sedang mengecek ' + parsedProxies.length + ' proxy manual...';
+
+            fetch('/checkcustom', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ proxies: parsedProxies })
+            })
+            .then(res => {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
+            .then(data => {
+                let html = '';
+                let activeCount = 0;
+
+                data.forEach((info, index) => {
+                    const isActive = info.proxyStatus === 'ACTIVE';
+                    if (isActive) activeCount++;
+                    const badgeClass = isActive ? 'badge-active' : 'badge-inactive';
+                    const statusText = isActive ? 'AKTIF' : 'PROXY MATI';
+                    const delayText = info.delay ? ' (' + info.delay + ')' : '';
+
+                    html += '<div class="status-row">' +
+                        '<span><strong>#' + (index + 1) + '</strong> ' + info.ip + ':' + info.port + '</span>' +
+                        '<span class="' + badgeClass + '">' + statusText + delayText + '</span>' +
+                        '</div>';
+                });
+
+                const summary = '<div style="margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #00a8ff; color: #00a8ff; font-weight: bold;">' +
+                    'Dicek: ' + data.length + ' | Aktif: ' + activeCount + ' | Mati: ' + (data.length - activeCount) +
+                    '</div>';
+
+                box.innerHTML = summary + html;
+            })
+            .catch(err => {
+                box.innerHTML = '<div style="color: #e74c3c;">Gagal mengecek proxy: ' + err.message + '</div>';
+            })
+            .finally(() => {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa fa-search"></i> Check Manual Proxy';
+            });
+        }
+
+        function toggleConfig(button, show, hide) {
+            const configContent = button.nextElementSibling;
+            if (configContent.classList.contains('active')) {
+                configContent.classList.remove('active');
+                button.textContent = show;
+            } else {
+                configContent.classList.add('active');
+                button.textContent = hide;
+            }
+        }
+    </` + `script>
+</body>
+</html>`;
+
+    return htmlConfigs;
+  } catch (error) {
+    return `<!DOCTYPE html><html><body><h1>Error</h1><pre>${escapeHtml(
+      String(error && error.stack ? error.stack : error)
+    )}</pre></body></html>`;
   }
-
-  const bugList = listBugs.map((bug, i) => `<li><span><span class="domain-number">${i + 1}</span> ${bug}</span> <button class="button" onclick='applyAndCopyBug("${bug}")'>Copy & Apply</button></li>`).join('');
-
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>VLESS | VMESS | TROJAN | CLASH | GRPC</title>
-  <style>
-  body{margin:0;padding:0;font-family:sans-serif;background:#0f172a;color:#f5f5f5;display:flex;flex-direction:column;align-items:center;min-height:100vh}
-  .container{max-width:1100px;width:90%;margin:25px auto;background:rgba(30,41,59,0.85);border-radius:15px;padding:25px;box-shadow:0 8px 32px rgba(0,0,0,0.4)}
-  .header{text-align:center;margin-bottom:20px}.header h1{font-size:28px;color:#00a8ff;margin:0}
-  .bug-indicator{text-align:center;margin-bottom:20px;padding:10px;background:rgba(0,168,255,0.15);border:1px solid #00a8ff;border-radius:8px;font-size:13px}
-  .nav-buttons{display:flex;justify-content:center;margin-bottom:25px;gap:10px;flex-wrap:wrap}
-  .button{background:transparent;border:1.5px solid #00a8ff;color:#00a8ff;padding:8px 14px;font-size:12px;border-radius:5px;cursor:pointer;text-transform:uppercase;margin-right:6px}
-  .button:hover{background:#00a8ff;color:#fff}
-  .content{display:none}.content.active{display:block}
-  .config-section{background:rgba(255,255,255,0.06);padding:16px;border-radius:10px;margin-bottom:15px}
-  .config-content{display:none;margin-top:12px}.config-content.active{display:block}
-  .config-block{margin-bottom:12px;padding:12px;border-radius:8px;background:rgba(0,0,0,0.35)}
-  .config{background:rgba(0,0,0,0.4);padding:10px;border-radius:5px;border:1px solid #00a8ff;word-wrap:break-word;white-space:pre-wrap;font-family:monospace;font-size:12px}
-  .config-divider{border:none;height:1px;background:rgba(255,255,255,0.15);margin:18px 0}
-  .domain-list{list-style:none;padding:0}.domain-list li{background:rgba(255,255,255,0.06);padding:10px 14px;border-radius:8px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
-  .status-box{display:none;margin-top:15px;text-align:left;background:rgba(0,0,0,0.75);border:1px solid #00a8ff;border-radius:8px;padding:15px;max-height:350px;overflow-y:auto;font-family:monospace;font-size:12px}
-  .status-row{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,0.1)}
-  .badge-active{color:#2ecc71;font-weight:bold}.badge-inactive{color:#e74c3c;font-weight:bold}
-  </style></head><body>
-  <div class="container">
-    <div class="header"><h1>VLESS • VMESS • TROJAN • CLASH • GRPC</h1></div>
-    <div class="bug-indicator"><strong>Active Server/Bug:</strong> <span id="currentBugLabel">${hostName} (Default)</span> <button class="button" style="margin-left:10px" onclick="resetBug()">Reset Default</button></div>
-    <div class="nav-buttons">
-      <button class="button" onclick="showContent('vless')">List Vless</button>
-      <button class="button" onclick="showContent('vmess')">List VMess</button>
-      <button class="button" onclick="showContent('trojan')">List Trojan</button>
-      <button class="button" onclick="showContent('clash')">List Clash</button>
-      <button class="button" onclick="showContent('grpc')">List gRPC</button>
-      <button class="button" onclick="showContent('domains')">List BUG / Wildcard</button>
-    </div>
-    <div id="vless" class="content active">${vlessConfigs}</div>
-    <div id="vmess" class="content">${vmessConfigs}</div>
-    <div id="trojan" class="content">${trojanConfigs}</div>
-    <div id="clash" class="content">${clashConfigs}</div>
-    <div id="grpc" class="content">${grpcConfigs}</div>
-    <div id="domains" class="content"><ul class="domain-list">${bugList}</ul></div>
-    <div style="margin-top:30px;text-align:center">
-      <button id="btnCheckAll" class="button" onclick="checkAllProxies()">Check All Status</button>
-      <div id="allStatusBox" class="status-box"></div>
-    </div>
-  </div>
-  <script>
-    const WORKER_HOST = "${hostName}";
-    function showToast(msg, bg = '#00a8ff') {
-      const b = document.createElement('div'); b.textContent = msg;
-      Object.assign(b.style, {position:'fixed',bottom:'20px',right:'20px',backgroundColor:bg,color:'#fff',padding:'10px 18px',borderRadius:'6px',zIndex:'9999'});
-      document.body.appendChild(b); setTimeout(() => b.remove(), 2500);
-    }
-    function showContent(id) { document.querySelectorAll('.content').forEach(c => c.classList.remove('active')); document.getElementById(id).classList.add('active'); }
-    function copyFromPrevP(btn) { navigator.clipboard.writeText(btn.previousElementSibling.textContent.trim()).then(() => showToast("Config copied!")); }
-    function copyClash(id) { navigator.clipboard.writeText(document.getElementById(id).value).then(() => showToast("Clash copied!")); }
-    function toggleConfig(btn, show, hide) { const el = btn.nextElementSibling; el.classList.toggle('active'); btn.textContent = el.classList.contains('active') ? hide : show; }
-    function applyAndCopyBug(bug) {
-      const cleanBug = bug.trim();
-      navigator.clipboard.writeText(cleanBug).then(() => showToast("Bug '" + cleanBug + "' diterapkan!"));
-      document.getElementById('currentBugLabel').textContent = cleanBug;
-      document.querySelectorAll('.ws-item').forEach(el => {
-        el.textContent = el.getAttribute('data-template').replace('@' + WORKER_HOST + ':', '@' + cleanBug + ':').replace('sni=' + WORKER_HOST, 'sni=' + cleanBug);
-      });
-      document.querySelectorAll('.vmess-item').forEach(el => {
-        const obj = JSON.parse(el.getAttribute('data-raw'));
-        obj.add = cleanBug;
-        if (obj.tls === 'tls') obj.sni = cleanBug;
-        el.textContent = 'vmess://' + btoa(JSON.stringify(obj));
-      });
-      document.querySelectorAll('.grpc-item').forEach(el => {
-        const h = el.getAttribute('data-host');
-        el.textContent = el.getAttribute('data-template').replace(/@[^:]+:/, '@' + cleanBug + ':').replace(/sni=[^&]+/, 'sni=' + cleanBug + '.' + h);
-      });
-      document.querySelectorAll('.clash-textarea').forEach(ta => {
-        if (!ta.getAttribute('data-orig')) ta.setAttribute('data-orig', ta.value);
-        const upd = ta.getAttribute('data-orig').replace('server: ' + WORKER_HOST, 'server: ' + cleanBug).replace('servername: ' + WORKER_HOST, 'servername: ' + cleanBug);
-        ta.value = upd;
-        const disp = document.getElementById(ta.id.replace('clashTls', 'clashDisplayTls'));
-        if (disp) disp.textContent = upd;
-      });
-    }
-    function resetBug() { applyAndCopyBug(WORKER_HOST); document.getElementById('currentBugLabel').textContent = WORKER_HOST + " (Default)"; }
-    function fetchAndDisplayAlert(path) {
-      showToast("Checking " + path + "...", "#f39c12");
-      fetch(path).then(r => r.json()).then(d => showToast(path + ' -> ' + d.proxyStatus + (d.delay ? ' (' + d.delay + ')' : ''), d.proxyStatus === 'ACTIVE' ? '#27ae60' : '#c0392b'));
-    }
-    function checkAllProxies() {
-      const btn = document.getElementById('btnCheckAll'), box = document.getElementById('allStatusBox');
-      btn.disabled = true; box.style.display = 'block'; box.innerHTML = 'Checking...';
-      fetch('/allstatus').then(r => r.json()).then(data => {
-        let html = '';
-        Object.entries(data).forEach(([p, info]) => {
-          html += '<div class="status-row"><span><strong>[' + p + ']</strong> ' + info.isp + '</span><span class="' + (info.proxyStatus === 'ACTIVE' ? 'badge-active' : 'badge-inactive') + '">' + info.proxyStatus + ' ' + (info.delay || '') + '</span></div>';
-        });
-        box.innerHTML = html;
-      }).finally(() => { btn.disabled = false; });
-    }
-  </script></body></html>`;
 }
 
-/* ---------- MULTI-PROTOCOL WEBSOCKET HANDLER (VLESS + VMESS + TROJAN) ---------- */
+function generateUUIDv4() {
+  const randomValues = crypto.getRandomValues(new Uint8Array(16));
+  randomValues[6] = (randomValues[6] & 0x0f) | 0x40;
+  randomValues[8] = (randomValues[8] & 0x3f) | 0x80;
+  return [
+    randomValues[0].toString(16).padStart(2, '0'),
+    randomValues[1].toString(16).padStart(2, '0'),
+    randomValues[2].toString(16).padStart(2, '0'),
+    randomValues[3].toString(16).padStart(2, '0'),
+    randomValues[4].toString(16).padStart(2, '0'),
+    randomValues[5].toString(16).padStart(2, '0'),
+    randomValues[6].toString(16).padStart(2, '0'),
+    randomValues[7].toString(16).padStart(2, '0'),
+    randomValues[8].toString(16).padStart(2, '0'),
+    randomValues[9].toString(16).padStart(2, '0'),
+    randomValues[10].toString(16).padStart(2, '0'),
+    randomValues[11].toString(16).padStart(2, '0'),
+    randomValues[12].toString(16).padStart(2, '0'),
+    randomValues[13].toString(16).padStart(2, '0'),
+    randomValues[14].toString(16).padStart(2, '0'),
+    randomValues[15].toString(16).padStart(2, '0'),
+  ].join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
 
-const WS_READY_STATE_OPEN = 1;
-const WS_READY_STATE_CLOSING = 2;
+/* ---------- VMESS & TROJAN PARSER HELPERS ---------- */
 
 const str2arr = (s) => new TextEncoder().encode(s);
 const arr2str = (a) => new TextDecoder().decode(a);
@@ -535,94 +1267,112 @@ function parseTrojanHeader(buf) {
   return { hasError: false, addressRemote, portRemote, rawClientData: data.slice(portIdx + 4), responseHeader: null, isUDP };
 }
 
-function processVlessHeader(vlessBuffer) {
-  if (vlessBuffer.byteLength < 24) return { hasError: true, message: 'invalid data' };
-  const version = new Uint8Array(vlessBuffer.slice(0, 1));
-  const optLength = new Uint8Array(vlessBuffer.slice(17, 18)).at(0);
-  const command = new Uint8Array(vlessBuffer.slice(18 + optLength, 18 + optLength + 1)).at(0);
-  const isUDP = command === 2;
-  if (command !== 1 && command !== 2) return { hasError: true, message: `command ${command} not supported` };
-  const portIndex = 18 + optLength + 1;
-  const portRemote = new DataView(vlessBuffer, portIndex, 2).getUint16(0);
-  const addressIndex = portIndex + 2;
-  const addressType = new Uint8Array(vlessBuffer.slice(addressIndex, addressIndex + 1)).at(0);
-  let addressLength = 0, addressValueIndex = addressIndex + 1, addressValue = '';
-  if (addressType === 1) { addressLength = 4; addressValue = new Uint8Array(vlessBuffer.slice(addressValueIndex, addressValueIndex + 4)).join('.'); }
-  else if (addressType === 2) { addressLength = new Uint8Array(vlessBuffer.slice(addressValueIndex, addressValueIndex + 1)).at(0); addressValueIndex += 1; addressValue = arr2str(vlessBuffer.slice(addressValueIndex, addressValueIndex + addressLength)); }
-  else if (addressType === 3) {
-    addressLength = 16; const dv = new DataView(vlessBuffer, addressValueIndex, 16), ipv6 = new Array();
-    for (let i = 0; i < 8; i++) ipv6.push(dv.getUint16(i * 2).toString(16));
-    addressValue = ipv6.join(':');
-  } else return { hasError: true, message: `invalid addressType ${addressType}` };
-  return {
-    hasError: false, addressRemote: addressValue, portRemote,
-    rawClientData: vlessBuffer.slice(addressValueIndex + addressLength),
-    responseHeader: new Uint8Array([version.at(0), 0]), isUDP
-  };
+/* ---------- MULTI-PROTOCOL WEBSOCKET (VLESS + VMESS + TROJAN) ---------- */
+
+async function vlessOverWSHandler(request) {
+  try {
+    const webSocketPair = new WebSocketPair();
+    const [client, webSocket] = Object.values(webSocketPair);
+
+    webSocket.accept();
+
+    let address = '';
+    let portWithRandomLog = '';
+    const log = (info, event) => {
+      console.log(`[${address}:${portWithRandomLog}] ${info}`, event || '');
+    };
+    const earlyDataHeader = request.headers.get('sec-websocket-protocol') || '';
+
+    const readableWebSocketStream = makeReadableWebSocketStream(webSocket, earlyDataHeader, log);
+
+    let remoteSocketWapper = { value: null };
+    let udpStreamWrite = null;
+    let isDns = false;
+
+    readableWebSocketStream
+      .pipeTo(
+        new WritableStream({
+          async write(chunk, controller) {
+            if (isDns && udpStreamWrite) return udpStreamWrite(chunk);
+            if (remoteSocketWapper.value) {
+              const writer = remoteSocketWapper.value.writable.getWriter();
+              await writer.write(chunk);
+              writer.releaseLock();
+              return;
+            }
+
+            const buf = new Uint8Array(chunk);
+            let parsed = await tryParseVMess(buf);
+
+            if (!parsed) {
+              if (buf.byteLength >= 62 && buf.at(56) === 0x0d && buf.at(57) === 0x0a) {
+                parsed = parseTrojanHeader(buf);
+              } else {
+                const vlessRes = processVlessHeader(chunk);
+                if (vlessRes.hasError) {
+                  parsed = vlessRes;
+                } else {
+                  parsed = {
+                    hasError: false,
+                    addressRemote: vlessRes.addressRemote,
+                    portRemote: vlessRes.portRemote,
+                    rawClientData: chunk.slice(vlessRes.rawDataIndex),
+                    responseHeader: new Uint8Array([vlessRes.vlessVersion.at(0), 0]),
+                    isUDP: vlessRes.isUDP,
+                  };
+                }
+              }
+            }
+
+            if (parsed.hasError) throw new Error(parsed.message);
+            address = parsed.addressRemote;
+            portWithRandomLog = `${parsed.portRemote}--${Math.random()} ${parsed.isUDP ? 'udp ' : 'tcp '}`;
+
+            if (parsed.isUDP) {
+              if (parsed.portRemote === 53) {
+                isDns = true;
+              } else {
+                throw new Error('UDP proxy only enable for DNS which is port 53');
+              }
+            }
+
+            if (isDns) {
+              const { write } = await handleUDPOutBound(webSocket, parsed.responseHeader, log);
+              udpStreamWrite = write;
+              udpStreamWrite(parsed.rawClientData);
+              return;
+            }
+            handleTCPOutBound(
+              remoteSocketWapper,
+              parsed.addressRemote,
+              parsed.portRemote,
+              parsed.rawClientData,
+              webSocket,
+              parsed.responseHeader,
+              log
+            );
+          },
+          close() { log(`readableWebSocketStream is close`); },
+          abort(reason) { log(`readableWebSocketStream is abort`, JSON.stringify(reason)); },
+        })
+      )
+      .catch((err) => {
+        log('readableWebSocketStream pipeTo error', err);
+        safeCloseWebSocket(webSocket);
+      });
+
+    return new Response(null, { status: 101, webSocket: client });
+  } catch (err) {
+    return new Response('WebSocket error: ' + String(err), { status: 500 });
+  }
 }
 
-async function multiProtocolWSHandler(request) {
-  const webSocketPair = new WebSocketPair();
-  const [client, webSocket] = Object.values(webSocketPair);
-  webSocket.accept();
-
-  let address = '', portLog = '';
-  const log = (info, event) => console.log(`[${address}:${portLog}] ${info}`, event || '');
-  const earlyDataHeader = request.headers.get('sec-websocket-protocol') || '';
-  const readableWS = makeReadableWebSocketStream(webSocket, earlyDataHeader, log);
-
-  let remoteSocketWapper = { value: null };
-  let udpStreamWrite = null, isDns = false;
-
-  readableWS.pipeTo(new WritableStream({
-    async write(chunk) {
-      if (isDns && udpStreamWrite) return udpStreamWrite(chunk);
-      if (remoteSocketWapper.value) {
-        const writer = remoteSocketWapper.value.writable.getWriter();
-        await writer.write(chunk);
-        writer.releaseLock();
-        return;
-      }
-
-      const buf = new Uint8Array(chunk);
-      let parsed = await tryParseVMess(buf);
-
-      if (!parsed) {
-        if (buf.byteLength >= 62 && buf.at(56) === 0x0d && buf.at(57) === 0x0a) {
-          parsed = parseTrojanHeader(buf);
-        } else {
-          parsed = processVlessHeader(chunk);
-        }
-      }
-
-      if (parsed.hasError) throw new Error(parsed.message);
-      address = parsed.addressRemote;
-      portLog = `${parsed.portRemote} ${parsed.isUDP ? 'udp' : 'tcp'}`;
-
-      if (parsed.isUDP) {
-        if (parsed.portRemote === 53) isDns = true;
-        else throw new Error('UDP only support DNS port 53');
-      }
-
-      if (isDns) {
-        const { write } = await handleUDPOutBound(webSocket, parsed.responseHeader, log);
-        udpStreamWrite = write;
-        udpStreamWrite(parsed.rawClientData);
-        return;
-      }
-
-      handleTCPOutBound(remoteSocketWapper, parsed.addressRemote, parsed.portRemote, parsed.rawClientData, webSocket, parsed.responseHeader, log);
-    },
-    close() {},
-    abort() {},
-  })).catch(() => safeCloseWebSocket(webSocket));
-
-  return new Response(null, { status: 101, webSocket: client });
-}
-
-async function handleTCPOutBound(remoteSocket, addressRemote, portRemote, rawClientData, webSocket, responseHeader, log) {
+async function handleTCPOutBound(
+  remoteSocket, addressRemote, portRemote,
+  rawClientData, webSocket, responseHeader, log
+) {
   async function connectAndWrite(address, port) {
-    const tcpSocket = connect({ hostname: address, port: Number(port) });
+    const tcpSocket = connect({ hostname: address, port });
     remoteSocket.value = tcpSocket;
     log(`connected to ${address}:${port}`);
     const writer = tcpSocket.writable.getWriter();
@@ -633,170 +1383,526 @@ async function handleTCPOutBound(remoteSocket, addressRemote, portRemote, rawCli
 
   async function retry() {
     try {
-      const tcpSocket = await connectAndWrite(proxyIP || addressRemote, proxyPort || portRemote);
-      tcpSocket.closed.catch(() => {}).finally(() => safeCloseWebSocket(webSocket));
-      remoteSocketToWS(tcpSocket, webSocket, responseHeader, null, log);
-    } catch (_) { safeCloseWebSocket(webSocket); }
+      const targetAddress = proxyIP || addressRemote;
+      const targetPort = proxyPort || portRemote;
+      const tcpSocket = await connectAndWrite(targetAddress, targetPort);
+      tcpSocket.closed
+        .catch((error) => { console.log('retry tcpSocket closed error', error); })
+        .finally(() => { safeCloseWebSocket(webSocket); });
+      remoteSocketToWS(tcpSocket, webSocket, responseHeader, null, log).catch((err) => {
+        log('retry remoteSocketToWS error', err);
+        safeCloseWebSocket(webSocket);
+      });
+    } catch (err) {
+      log('retry connect error', err);
+      safeCloseWebSocket(webSocket);
+    }
   }
 
   try {
     const tcpSocket = await connectAndWrite(addressRemote, portRemote);
-    remoteSocketToWS(tcpSocket, webSocket, responseHeader, retry, log);
-  } catch (_) { safeCloseWebSocket(webSocket); }
-}
-
-function makeReadableWebSocketStream(ws, earlyDataHeader, log) {
-  let canceled = false;
-  return new ReadableStream({
-    start(controller) {
-      ws.addEventListener('message', (e) => { if (!canceled) controller.enqueue(e.data); });
-      ws.addEventListener('close', () => { safeCloseWebSocket(ws); if (!canceled) try { controller.close(); } catch (_) {} });
-      ws.addEventListener('error', (err) => { if (!canceled) try { controller.error(err); } catch (_) {} });
-      const { earlyData, error } = base64ToArrayBuffer(earlyDataHeader);
-      if (error) try { controller.error(error); } catch (_) {}
-      else if (earlyData) controller.enqueue(earlyData);
-    },
-    cancel() { canceled = true; safeCloseWebSocket(ws); },
-  });
-}
-
-async function remoteSocketToWS(remoteSocket, webSocket, responseHeader, retry, log) {
-  let hasIncomingData = false, hdr = responseHeader;
-  await remoteSocket.readable.pipeTo(new WritableStream({
-    async write(chunk, controller) {
-      hasIncomingData = true;
-      if (webSocket.readyState !== WS_READY_STATE_OPEN) { controller.error('ws closed'); return; }
-      if (hdr) {
-        webSocket.send(await new Blob([hdr, chunk]).arrayBuffer());
-        hdr = null;
-      } else {
-        webSocket.send(chunk);
-      }
-    },
-    close() {},
-    abort() {},
-  })).catch(() => safeCloseWebSocket(webSocket));
-
-  if (!hasIncomingData && retry) {
-    try { retry(); } catch (_) {}
+    remoteSocketToWS(tcpSocket, webSocket, responseHeader, retry, log).catch((err) => {
+      log('remoteSocketToWS error', err);
+      safeCloseWebSocket(webSocket);
+    });
+  } catch (err) {
+    log('initial connect error', err);
+    await retry();
   }
 }
 
-function base64ToArrayBuffer(b64) {
-  if (!b64) return { error: null };
-  try {
-    const dec = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
-    return { earlyData: Uint8Array.from(dec, c => c.charCodeAt(0)).buffer, error: null };
-  } catch (error) { return { error }; }
+function makeReadableWebSocketStream(webSocketServer, earlyDataHeader, log) {
+  let readableStreamCancel = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      webSocketServer.addEventListener('message', (event) => {
+        if (readableStreamCancel) return;
+        controller.enqueue(event.data);
+      });
+      webSocketServer.addEventListener('close', () => {
+        safeCloseWebSocket(webSocketServer);
+        if (readableStreamCancel) return;
+        try { controller.close(); } catch (_) {}
+      });
+      webSocketServer.addEventListener('error', (err) => {
+        log('webSocketServer has error');
+        try { controller.error(err); } catch (_) {}
+      });
+      const { earlyData, error } = base64ToArrayBuffer(earlyDataHeader);
+      if (error) {
+        try { controller.error(error); } catch (_) {}
+      } else if (earlyData) {
+        controller.enqueue(earlyData);
+      }
+    },
+    pull(controller) {},
+    cancel(reason) {
+      if (readableStreamCancel) return;
+      log(`ReadableStream was canceled, due to ${reason}`);
+      readableStreamCancel = true;
+      safeCloseWebSocket(webSocketServer);
+    },
+  });
+  return stream;
 }
+
+function processVlessHeader(vlessBuffer) {
+  if (vlessBuffer.byteLength < 24) {
+    return { hasError: true, message: 'invalid data' };
+  }
+  const version = new Uint8Array(vlessBuffer.slice(0, 1));
+  let isValidUser = true;
+  let isUDP = false;
+  if (!isValidUser) return { hasError: true, message: 'invalid user' };
+
+  const optLength = new Uint8Array(vlessBuffer.slice(17, 18)).at(0);
+
+  const command = new Uint8Array(vlessBuffer.slice(18 + optLength, 18 + optLength + 1)).at(0);
+  if (command === 1) {
+    // tcp
+  } else if (command === 2) {
+    isUDP = true;
+  } else {
+    return {
+      hasError: true,
+      message: `command ${command} is not support, command 01-tcp,02-udp,03-mux`,
+    };
+  }
+  const portIndex = 18 + optLength + 1;
+  const portBuffer = vlessBuffer.slice(portIndex, portIndex + 2);
+  const portRemote = new DataView(portBuffer).getUint16(0);
+
+  let addressIndex = portIndex + 2;
+  const addressBuffer = new Uint8Array(vlessBuffer.slice(addressIndex, addressIndex + 1));
+
+  const addressType = addressBuffer.at(0);
+  let addressLength = 0;
+  let addressValueIndex = addressIndex + 1;
+  let addressValue = '';
+  switch (addressType) {
+    case 1:
+      addressLength = 4;
+      addressValue = new Uint8Array(
+        vlessBuffer.slice(addressValueIndex, addressValueIndex + addressLength)
+      ).join('.');
+      break;
+    case 2:
+      addressLength = new Uint8Array(
+        vlessBuffer.slice(addressValueIndex, addressValueIndex + 1)
+      ).at(0);
+      addressValueIndex += 1;
+      addressValue = new TextDecoder().decode(
+        vlessBuffer.slice(addressValueIndex, addressValueIndex + addressLength)
+      );
+      break;
+    case 3:
+      addressLength = 16;
+      const dataView = new DataView(
+        vlessBuffer.slice(addressValueIndex, addressValueIndex + addressLength)
+      );
+      const ipv6 = new Array();
+      for (let i = 0; i < 8; i++) {
+        ipv6.push(dataView.getUint16(i * 2).toString(16));
+      }
+      addressValue = ipv6.join(':');
+      break;
+    default:
+      return { hasError: true, message: `invild  addressType is ${addressType}` };
+  }
+  if (!addressValue) {
+    return {
+      hasError: true,
+      message: `addressValue is empty, addressType is ${addressType}`,
+    };
+  }
+
+  return {
+    hasError: false,
+    addressRemote: addressValue,
+    addressType,
+    portRemote,
+    rawDataIndex: addressValueIndex + addressLength,
+    vlessVersion: version,
+    isUDP,
+  };
+}
+
+async function remoteSocketToWS(remoteSocket, webSocket, responseHeader, retry, log) {
+  let hasIncomingData = false;
+  let hdr = responseHeader;
+
+  await remoteSocket.readable
+    .pipeTo(
+      new WritableStream({
+        start() {},
+        async write(chunk, controller) {
+          hasIncomingData = true;
+          if (webSocket.readyState !== WS_READY_STATE_OPEN) {
+            controller.error('webSocket.readyState is not open, maybe close');
+            return;
+          }
+          if (hdr) {
+            webSocket.send(await new Blob([hdr, chunk]).arrayBuffer());
+            hdr = null;
+          } else {
+            webSocket.send(chunk);
+          }
+        },
+        close() {
+          log(`remoteConnection!.readable is close with hasIncomingData is ${hasIncomingData}`);
+        },
+        abort(reason) {
+          console.error(`remoteConnection!.readable abort`, reason);
+        },
+      })
+    )
+    .catch((error) => {
+      console.error(`remoteSocketToWS has exception `, error.stack || error);
+      safeCloseWebSocket(webSocket);
+    });
+
+  if (hasIncomingData === false && retry) {
+    log(`retry`);
+    try { retry(); } catch (e) { log('retry invoke error', e); }
+  }
+}
+
+function base64ToArrayBuffer(base64Str) {
+  if (!base64Str) return { error: null };
+  try {
+    base64Str = base64Str.replace(/-/g, '+').replace(/_/g, '/');
+    const decode = atob(base64Str);
+    const arryBuffer = Uint8Array.from(decode, (c) => c.charCodeAt(0));
+    return { earlyData: arryBuffer.buffer, error: null };
+  } catch (error) {
+    return { error };
+  }
+}
+
+const WS_READY_STATE_OPEN = 1;
+const WS_READY_STATE_CLOSING = 2;
 
 function safeCloseWebSocket(socket) {
   try {
-    if (socket.readyState === WS_READY_STATE_OPEN || socket.readyState === WS_READY_STATE_CLOSING) socket.close();
-  } catch (_) {}
+    if (
+      socket.readyState === WS_READY_STATE_OPEN ||
+      socket.readyState === WS_READY_STATE_CLOSING
+    ) {
+      socket.close();
+    }
+  } catch (error) {
+    console.error('safeCloseWebSocket error', error);
+  }
 }
 
 async function handleUDPOutBound(webSocket, responseHeader, log) {
   let isHeaderSent = false;
-  const ts = new TransformStream({
+  const transformStream = new TransformStream({
+    start(controller) {},
     transform(chunk, controller) {
-      for (let i = 0; i < chunk.byteLength;) {
-        const len = new DataView(chunk.slice(i, i + 2)).getUint16(0);
-        controller.enqueue(new Uint8Array(chunk.slice(i + 2, i + 2 + len)));
-        i += 2 + len;
+      for (let index = 0; index < chunk.byteLength; ) {
+        const lengthBuffer = chunk.slice(index, index + 2);
+        const udpPakcetLength = new DataView(lengthBuffer).getUint16(0);
+        const udpData = new Uint8Array(
+          chunk.slice(index + 2, index + 2 + udpPakcetLength)
+        );
+        index = index + 2 + udpPakcetLength;
+        controller.enqueue(udpData);
       }
     },
+    flush(controller) {},
   });
-  ts.readable.pipeTo(new WritableStream({
-    async write(chunk) {
-      const resp = await fetch('https://' + '1.1.1.1' + '/dns-query', { method: 'POST', headers: { 'content-type': 'application/dns-message' }, body: chunk });
-      const dnsRes = await resp.arrayBuffer();
-      const sz = dnsRes.byteLength;
-      const szBuf = new Uint8Array([(sz >> 8) & 0xff, sz & 0xff]);
-      if (webSocket.readyState === WS_READY_STATE_OPEN) {
-        if (isHeaderSent || !responseHeader) {
-          webSocket.send(await new Blob([szBuf, dnsRes]).arrayBuffer());
-        } else {
-          webSocket.send(await new Blob([responseHeader, szBuf, dnsRes]).arrayBuffer());
-          isHeaderSent = true;
-        }
-      }
+
+  transformStream.readable
+    .pipeTo(
+      new WritableStream({
+        async write(chunk) {
+          try {
+            const dnsUrl = 'https://' + '1.1.1.1' + '/dns-query';
+            const resp = await fetch(dnsUrl, {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/dns-message',
+              },
+              body: chunk,
+            });
+            const dnsQueryResult = await resp.arrayBuffer();
+            const udpSize = dnsQueryResult.byteLength;
+            const udpSizeBuffer = new Uint8Array([(udpSize >> 8) & 0xff, udpSize & 0xff]);
+
+            if (webSocket.readyState === WS_READY_STATE_OPEN) {
+              log(`doh success and dns message length is ${udpSize}`);
+              if (isHeaderSent || !responseHeader) {
+                webSocket.send(await new Blob([udpSizeBuffer, dnsQueryResult]).arrayBuffer());
+              } else {
+                webSocket.send(
+                  await new Blob([responseHeader, udpSizeBuffer, dnsQueryResult]).arrayBuffer()
+                );
+                isHeaderSent = true;
+              }
+            }
+          } catch (err) {
+            log('dns udp error', err);
+          }
+        },
+      })
+    )
+    .catch((error) => {
+      log('dns udp has error' + error);
+    });
+
+  const writer = transformStream.writable.getWriter();
+
+  return {
+    write(chunk) {
+      writer.write(chunk).catch((e) => log('udp write error', e));
     },
-  })).catch(() => {});
-  const writer = ts.writable.getWriter();
-  return { write(chunk) { writer.write(chunk).catch(() => {}); } };
+  };
 }
 
-/* ---------- VLESS OVER gRPC ---------- */
+/* ---------- VLESS OVER gRPC (HTTP/2) ---------- */
+
 async function vlessOverGRPCHandler(request) {
-  if (!request.body) return new Response('Missing gRPC body', { status: 400 });
-  const { readable, writable } = new TransformStream();
-  const grpcWriter = writable.getWriter();
-  let remoteSocketWrapper = { value: null }, udpStreamWrite = null, isDns = false, grpcBuffer = new Uint8Array(0);
+  try {
+    if (!request.body) {
+      return new Response('Missing gRPC request body', { status: 400 });
+    }
 
-  const sendGrpcFrame = async (payloadBytes) => {
-    const varintLen = new Array(); let v = payloadBytes.byteLength;
-    while (v > 0x7f) { varintLen.push((v & 0x7f) | 0x80); v >>>= 7; }
-    varintLen.push(v & 0x7f);
-    const protoPayload = new Uint8Array(1 + varintLen.length + payloadBytes.byteLength);
-    protoPayload.set([0x0a], 0);
-    protoPayload.set(varintLen, 1);
-    protoPayload.set(payloadBytes, 1 + varintLen.length);
-    const frame = new Uint8Array(5 + protoPayload.byteLength);
-    frame.set([0x00], 0);
-    new DataView(frame.buffer).setUint32(1, protoPayload.byteLength, false);
-    frame.set(protoPayload, 5);
-    await grpcWriter.write(frame);
-  };
+    const log = (info, event) => {
+      console.log(`[gRPC] ${info}`, event || '');
+    };
 
-  (async () => {
-    const reader = request.body.getReader();
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        grpcBuffer = concatArr(grpcBuffer, value);
-        while (grpcBuffer.length >= 5) {
-          const msgLen = new DataView(grpcBuffer.buffer, grpcBuffer.byteOffset + 1, 4).getUint32(0, false);
-          if (grpcBuffer.length < 5 + msgLen) break;
-          const protoFrame = grpcBuffer.slice(5, 5 + msgLen);
-          grpcBuffer = grpcBuffer.slice(5 + msgLen);
-          let rawChunk = protoFrame;
-          if (protoFrame.at(0) === 0x0a) {
-            let off = 1, len = 0, shift = 0;
-            while (off < protoFrame.length) { const b = protoFrame.at(off++); len |= (b & 0x7f) << shift; if ((b & 0x80) === 0) break; shift += 7; }
-            rawChunk = protoFrame.slice(off, off + len);
+    const { readable, writable } = new TransformStream();
+    const grpcWriter = writable.getWriter();
+
+    let remoteSocketWrapper = { value: null };
+    let udpStreamWrite = null;
+    let isDns = false;
+    let grpcBuffer = new Uint8Array(0);
+    let vlessResponseHeader = null;
+
+    const sendGrpcFrame = async (payloadBytes) => {
+      const varintLen = encodeVarint(payloadBytes.byteLength);
+      const protoPayload = new Uint8Array(1 + varintLen.length + payloadBytes.byteLength);
+      protoPayload.set([0x0a], 0);
+      protoPayload.set(varintLen, 1);
+      protoPayload.set(payloadBytes, 1 + varintLen.length);
+
+      const frame = new Uint8Array(5 + protoPayload.byteLength);
+      frame.set([0x00], 0);
+      new DataView(frame.buffer).setUint32(1, protoPayload.byteLength, false);
+      frame.set(protoPayload, 5);
+
+      await grpcWriter.write(frame);
+    };
+
+    (async () => {
+      const reader = request.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          const merged = new Uint8Array(grpcBuffer.length + value.length);
+          merged.set(grpcBuffer);
+          merged.set(value, grpcBuffer.length);
+          grpcBuffer = merged;
+
+          while (grpcBuffer.length >= 5) {
+            const msgLen = new DataView(
+              grpcBuffer.buffer,
+              grpcBuffer.byteOffset + 1,
+              4
+            ).getUint32(0, false);
+
+            if (grpcBuffer.length < 5 + msgLen) break;
+
+            const protoFrame = grpcBuffer.slice(5, 5 + msgLen);
+            grpcBuffer = grpcBuffer.slice(5 + msgLen);
+
+            const rawChunk = decodeProtobufPayload(protoFrame);
+            if (!rawChunk || rawChunk.byteLength === 0) continue;
+
+            if (isDns && udpStreamWrite) {
+              udpStreamWrite(rawChunk);
+              continue;
+            }
+
+            if (remoteSocketWrapper.value) {
+              const writer = remoteSocketWrapper.value.writable.getWriter();
+              await writer.write(rawChunk);
+              writer.releaseLock();
+              continue;
+            }
+
+            const ab = rawChunk.buffer.slice(rawChunk.byteOffset, rawChunk.byteOffset + rawChunk.byteLength);
+            const {
+              hasError,
+              message,
+              portRemote = 443,
+              addressRemote = '',
+              rawDataIndex,
+              vlessVersion = new Uint8Array([0, 0]),
+              isUDP,
+            } = processVlessHeader(ab);
+
+            if (hasError) throw new Error(message);
+
+            if (isUDP) {
+              if (portRemote === 53) {
+                isDns = true;
+              } else {
+                throw new Error('UDP proxy only enable for DNS port 53');
+              }
+            }
+
+            vlessResponseHeader = new Uint8Array([vlessVersion.at(0), 0]);
+            const rawClientData = rawChunk.slice(rawDataIndex);
+
+            if (isDns) {
+              const pseudoWS = {
+                readyState: WS_READY_STATE_OPEN,
+                send: async (data) => {
+                  const buf = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer || data);
+                  await sendGrpcFrame(buf);
+                },
+              };
+              const { write } = await handleUDPOutBound(pseudoWS, vlessResponseHeader, log);
+              udpStreamWrite = write;
+              udpStreamWrite(rawClientData);
+              continue;
+            }
+
+            await handleTCPOutBoundGRPC(
+              remoteSocketWrapper,
+              addressRemote,
+              portRemote,
+              rawClientData,
+              vlessResponseHeader,
+              sendGrpcFrame,
+              grpcWriter,
+              log
+            );
           }
-          if (!rawChunk || rawChunk.byteLength === 0) continue;
-          if (isDns && udpStreamWrite) { udpStreamWrite(rawChunk); continue; }
-          if (remoteSocketWrapper.value) {
-            const w = remoteSocketWrapper.value.writable.getWriter(); await w.write(rawChunk); w.releaseLock(); continue;
-          }
-          const ab = rawChunk.buffer.slice(rawChunk.byteOffset, rawChunk.byteOffset + rawChunk.byteLength);
-          const parsed = processVlessHeader(ab);
-          if (parsed.hasError) throw new Error(parsed.message);
-          if (parsed.isUDP) {
-            isDns = true;
-            const pseudoWS = { readyState: WS_READY_STATE_OPEN, send: async (d) => sendGrpcFrame(new Uint8Array(d instanceof ArrayBuffer ? d : d.buffer || d)) };
-            const { write } = await handleUDPOutBound(pseudoWS, parsed.responseHeader, () => {});
-            udpStreamWrite = write; udpStreamWrite(parsed.rawClientData); continue;
-          }
-          const tcpSocket = connect({ hostname: parsed.addressRemote, port: parsed.portRemote });
-          remoteSocketWrapper.value = tcpSocket;
-          const w = tcpSocket.writable.getWriter(); await w.write(parsed.rawClientData); w.releaseLock();
-          let hdr = parsed.responseHeader;
-          tcpSocket.readable.pipeTo(new WritableStream({
-            async write(chunk) {
-              const b = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
-              if (hdr) { await sendGrpcFrame(concatArr(hdr, b)); hdr = null; } else { await sendGrpcFrame(b); }
-            },
-            close() { try { grpcWriter.close(); } catch (_) {} },
-            abort() { try { grpcWriter.close(); } catch (_) {} },
-          })).catch(() => {});
         }
+      } catch (err) {
+        log('gRPC stream error', err);
+      } finally {
+        try {
+          await grpcWriter.close();
+        } catch (_) {}
       }
-    } catch (_) {} finally { try { await grpcWriter.close(); } catch (_) {} }
-  })();
+    })();
 
-  return new Response(readable, { status: 200, headers: { 'Content-Type': 'application/grpc', 'grpc-status': '0' } });
+    return new Response(readable, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/grpc',
+        'grpc-status': '0',
+      },
+    });
+  } catch (err) {
+    return new Response('gRPC handler error: ' + String(err), { status: 500 });
+  }
+}
+
+async function handleTCPOutBoundGRPC(
+  remoteSocket,
+  addressRemote,
+  portRemote,
+  rawClientData,
+  vlessResponseHeader,
+  sendGrpcFrame,
+  grpcWriter,
+  log
+) {
+  async function connectAndWrite(address, port) {
+    const tcpSocket = connect({ hostname: address, port });
+    remoteSocket.value = tcpSocket;
+    log(`gRPC connected to ${address}:${port}`);
+    const writer = tcpSocket.writable.getWriter();
+    await writer.write(rawClientData);
+    writer.releaseLock();
+    return tcpSocket;
+  }
+
+  async function pipeRemoteToGrpc(tcpSocket, allowRetry) {
+    let hasIncomingData = false;
+    let headerToSend = vlessResponseHeader;
+
+    await tcpSocket.readable
+      .pipeTo(
+        new WritableStream({
+          async write(chunk) {
+            hasIncomingData = true;
+            const dataBytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            if (headerToSend) {
+              const combined = new Uint8Array(headerToSend.length + dataBytes.length);
+              combined.set(headerToSend);
+              combined.set(dataBytes, headerToSend.length);
+              headerToSend = null;
+              await sendGrpcFrame(combined);
+            } else {
+              await sendGrpcFrame(dataBytes);
+            }
+          },
+          close() {
+            try { grpcWriter.close(); } catch (_) {}
+          },
+          abort() {
+            try { grpcWriter.close(); } catch (_) {}
+          },
+        })
+      )
+      .catch((err) => {
+        log('pipeRemoteToGrpc error', err);
+      });
+
+    if (!hasIncomingData && allowRetry) {
+      const targetAddress = proxyIP || addressRemote;
+      const targetPort = proxyPort || portRemote;
+      const retrySocket = await connectAndWrite(targetAddress, targetPort);
+      await pipeRemoteToGrpc(retrySocket, false);
+    }
+  }
+
+  try {
+    const tcpSocket = await connectAndWrite(addressRemote, portRemote);
+    pipeRemoteToGrpc(tcpSocket, true);
+  } catch (err) {
+    log('gRPC initial connect error', err);
+    try {
+      const targetAddress = proxyIP || addressRemote;
+      const targetPort = proxyPort || portRemote;
+      const retrySocket = await connectAndWrite(targetAddress, targetPort);
+      await pipeRemoteToGrpc(retrySocket, false);
+    } catch (_) {
+      try { await grpcWriter.close(); } catch (__) {}
+    }
+  }
+}
+
+function encodeVarint(value) {
+  const bytes = new Array();
+  while (value > 0x7f) {
+    bytes.push((value & 0x7f) | 0x80);
+    value >>>= 7;
+  }
+  bytes.push(value & 0x7f);
+  return new Uint8Array(bytes);
+}
+
+function decodeProtobufPayload(protoBytes) {
+  if (!protoBytes || protoBytes.length < 2) return null;
+  if (protoBytes.at(0) !== 0x0a) return protoBytes;
+  let offset = 1;
+  let length = 0;
+  let shift = 0;
+  while (offset < protoBytes.length) {
+    const b = protoBytes.at(offset++);
+    length |= (b & 0x7f) << shift;
+    if ((b & 0x80) === 0) break;
+    shift += 7;
+  }
+  return protoBytes.slice(offset, offset + length);
 }
