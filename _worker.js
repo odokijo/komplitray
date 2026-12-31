@@ -1,4 +1,3 @@
-// @ts-ignore
 import { connect } from 'cloudflare:sockets';
 
 // ==================== KONFIGURASI UTAMA ====================
@@ -115,7 +114,8 @@ export default {
       proxyPort = undefined;
 
       if (url.pathname === '/') {
-        const allConfig = await getAllConfigPage(request.headers.get('Host'));
+        const hostName = request.headers.get('Host') || url.hostname;
+        const allConfig = await getAllConfigPage(hostName);
         return new Response(allConfig, { status: 200, headers: { 'Content-Type': 'text/html;charset=utf-8' } });
       }
 
@@ -232,7 +232,7 @@ async function getAllConfigPage(hostName) {
 
     vlessConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show vless', 'hide vless')">Show Vless</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config ws-item" data-template="${vlessTls}">${vlessTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div><div class="config-block"><h3>NTLS:</h3><p class="config ws-item" data-template="${vlessNtls}">${vlessNtls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
 
-    vmessConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show vmess', 'hide vmess')">Show VMess</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config vmess-item" data-raw='${JSON.stringify(vmessTlsObj)}'>${vmessTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div><div class="config-block"><h3>NTLS:</h3><p class="config vmess-item" data-raw='${JSON.stringify(vmessNtlsObj)}'>${vmessNtls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
+    vmessConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show vmess', 'hide vmess')">Show VMess</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessTlsObj))}">${vmessTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div><div class="config-block"><h3>NTLS:</h3><p class="config vmess-item" data-raw="${escapeHtml(JSON.stringify(vmessNtlsObj))}">${vmessNtls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
 
     trojanConfigs += `<div class="config-section"><p><strong>ISP:</strong> ${label}</p><hr /><div class="config-toggle"><button class="button" onclick="fetchAndDisplayAlert('${path}')">Proxy Status</button><button class="button" onclick="toggleConfig(this, 'show trojan', 'hide trojan')">Show Trojan</button><div class="config-content"><div class="config-block"><h3>TLS:</h3><p class="config ws-item" data-template="${trojanTls}">${trojanTls}</p><button class="button" onclick="copyFromPrevP(this)">Copy</button></div></div></div></div><hr class="config-divider" />`;
 
@@ -772,7 +772,8 @@ async function vlessOverGRPCHandler(request) {
           if (remoteSocketWrapper.value) {
             const w = remoteSocketWrapper.value.writable.getWriter(); await w.write(rawChunk); w.releaseLock(); continue;
           }
-          const parsed = processVlessHeader(rawChunk.buffer);
+          const ab = rawChunk.buffer.slice(rawChunk.byteOffset, rawChunk.byteOffset + rawChunk.byteLength);
+          const parsed = processVlessHeader(ab);
           if (parsed.hasError) throw new Error(parsed.message);
           if (parsed.isUDP) {
             isDns = true;
