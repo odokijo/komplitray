@@ -1,5 +1,5 @@
 {
-  "name": "nautica",
+  "name": "komplitray",
   "version": "1.0.0",
   "description": "A edge tunnel project to allow deployed applications to cloudflare pages and workers to be accessed via a custom domain.",
   "main": "_worker.js",
