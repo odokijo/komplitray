@@ -15,7 +15,7 @@ const listBugs = [
   'graph.facebook.com',
   'suporte.garena.com',
   'live.iflix.com',
-  'io.ruangguru.com',=
+  'io.ruangguru.com',
   'data.mt',
   'ava.game.naver.com',
   'graph.instagram.com',
