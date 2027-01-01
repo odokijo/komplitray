@@ -1,5 +1,6 @@
 // <!--GAMFC-->version base on commit 841ed4e9ff121dde0ed6a56ae800c2e6c4f66056, time is 2024-04-16 18:02:37 UTC<!--GAMFC-END-->.
 // @ts-ignore
+
 import { connect } from 'cloudflare:sockets';
 
 // ==================== KONFIGURASI UTAMA ====================
@@ -627,108 +628,252 @@ async function getAllConfigVless(hostName) {
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>|| VLESS | VMESS | TROJAN | CLASH | GRPC ||</title>
     <style>
-        body {
-            margin: 0; padding: 0; font-family: 'Poppins', sans-serif;
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            overflow-x: hidden;
+            font-family: 'Poppins', sans-serif;
             background: #0f172a;
             color: #f5f5f5;
-            display: flex; align-items: center; flex-direction: column;
+            display: flex;
+            align-items: center;
+            flex-direction: column;
             min-height: 100vh;
         }
         .container {
-            max-width: 1200px; width: 85%; margin: 30px auto;
-            background: rgba(0, 0, 0, 0.6); border-radius: 15px; padding: 30px;
+            max-width: 1200px;
+            width: 92%;
+            margin: 20px auto;
+            background: rgba(0, 0, 0, 0.6);
+            border-radius: 15px;
+            padding: 20px;
             box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
         }
         .overlay {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(15, 15, 15, 0.45); z-index: -1;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(15, 15, 15, 0.45);
+            z-index: -1;
         }
-        .header { text-align: center; margin-bottom: 25px; }
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
         .header h1 {
-            font-size: 32px; color: #00a8ff; margin: 0;
-            font-weight: 700; text-transform: uppercase; letter-spacing: 3px;
+            font-size: 24px;
+            color: #00a8ff;
+            margin: 0;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            word-wrap: break-word;
         }
         .bug-indicator {
-            text-align: center; margin-bottom: 20px; padding: 10px;
-            background: rgba(0, 168, 255, 0.15); border: 1px solid #00a8ff;
-            border-radius: 8px; font-size: 13px;
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 10px;
+            background: rgba(0, 168, 255, 0.15);
+            border: 1px solid #00a8ff;
+            border-radius: 8px;
+            font-size: 13px;
+            word-break: break-all;
         }
-        .nav-buttons { display: flex; justify-content: center; margin-bottom: 30px; gap: 12px; flex-wrap: wrap; }
+        .nav-buttons {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 25px;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
         .nav-buttons .button {
-            background-color: transparent; border: 2px solid #00a8ff;
-            color: #00a8ff; padding: 8px 16px; font-size: 12px; border-radius: 5px;
-            cursor: pointer; transition: all 0.3s ease; text-transform: uppercase; letter-spacing: 1px;
+            background-color: transparent;
+            border: 2px solid #00a8ff;
+            color: #00a8ff;
+            padding: 8px 12px;
+            font-size: 11px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
         }
-        .nav-buttons .button:hover { background-color: #00a8ff; color: #fff; }
-        .content { display: none; }
-        .content.active { display: block; }
+        .nav-buttons .button:hover {
+            background-color: #00a8ff;
+            color: #fff;
+        }
+        .content {
+            display: none;
+            width: 100%;
+        }
+        .content.active {
+            display: block;
+        }
         .config-section {
-            background: rgba(255, 255, 255, 0.08); padding: 20px;
-            border-radius: 12px; margin-bottom: 20px;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 18px;
+            width: 100%;
         }
-        .config-section h3 { margin-top: 0; color: #e1b12c; font-size: 20px; }
-        .config-section p { color: #f5f5f5; font-size: 15px; }
-        .config-content { display: none; margin-top: 15px; }
-        .config-content.active { display: block; }
+        .config-section h3 {
+            margin-top: 0;
+            color: #e1b12c;
+            font-size: 16px;
+        }
+        .config-section p {
+            color: #f5f5f5;
+            font-size: 14px;
+            word-wrap: break-word;
+        }
+        .config-content {
+            display: none;
+            margin-top: 15px;
+            width: 100%;
+        }
+        .config-content.active {
+            display: block;
+        }
         .config-block {
-            margin-bottom: 15px; padding: 15px; border-radius: 10px;
+            margin-bottom: 15px;
+            padding: 12px;
+            border-radius: 10px;
             background-color: rgba(0, 0, 0, 0.3);
+            width: 100%;
         }
         .config {
-            background-color: rgba(0, 0, 0, 0.35); padding: 12px; border-radius: 5px;
-            border: 1px solid #00a8ff; color: #f5f5f5; word-wrap: break-word;
-            white-space: pre-wrap; font-family: 'Courier New', Courier, monospace; font-size: 13px;
+            background-color: rgba(0, 0, 0, 0.35);
+            padding: 12px;
+            border-radius: 5px;
+            border: 1px solid #00a8ff;
+            color: #f5f5f5;
+            word-break: break-all;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 12px;
+            max-width: 100%;
         }
         .button {
-            background-color: transparent; border: 1.5px solid #00a8ff; color: #00a8ff;
-            padding: 6px 12px; font-size: 11px; border-radius: 4px; cursor: pointer;
-            display: inline-flex; align-items: center; justify-content: center;
-            transition: all 0.3s ease; text-transform: uppercase; letter-spacing: 1px; margin-right: 6px;
+            background-color: transparent;
+            border: 1.5px solid #00a8ff;
+            color: #00a8ff;
+            padding: 6px 12px;
+            font-size: 11px;
+            border-radius: 4px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-right: 6px;
+            margin-top: 4px;
         }
-        .button i { margin-right: 5px; }
-        .button:hover { background-color: #00a8ff; color: #fff; }
+        .button i {
+            margin-right: 5px;
+        }
+        .button:hover {
+            background-color: #00a8ff;
+            color: #fff;
+        }
         .config-divider {
-            border: none; height: 1px;
-            background: linear-gradient(to right, transparent, rgba(255,255,255,0.4), transparent); margin: 25px 0;
+            border: none;
+            height: 1px;
+            background: linear-gradient(to right, transparent, rgba(255,255,255,0.4), transparent);
+            margin: 20px 0;
         }
         .domain-list {
-            color: #f5f5f5; font-size: 13px; list-style: none; padding-left: 0;
+            color: #f5f5f5;
+            font-size: 13px;
+            list-style: none;
+            padding-left: 0;
         }
         .domain-list li {
-            background: rgba(255, 255, 255, 0.08); padding: 10px 15px; border-radius: 8px;
-            margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;
+            background: rgba(255, 255, 255, 0.08);
+            padding: 10px 12px;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            word-break: break-all;
         }
-        .domain-number { font-weight: bold; color: #00a8ff; margin-right: 10px; }
+        .domain-number {
+            font-weight: bold;
+            color: #00a8ff;
+            margin-right: 8px;
+        }
         .footer-checker {
-            margin-top: 40px; padding-top: 25px; border-top: 1px solid rgba(255,255,255,0.2);
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid rgba(255,255,255,0.2);
             text-align: center;
         }
         .status-box {
-            display: none; margin-top: 20px; text-align: left;
-            background: rgba(0, 0, 0, 0.75); border: 1.5px solid #00a8ff;
-            border-radius: 10px; padding: 20px; max-height: 400px; overflow-y: auto;
-            font-family: 'Courier New', Courier, monospace; font-size: 13px;
+            display: none;
+            margin-top: 20px;
+            text-align: left;
+            background: rgba(0, 0, 0, 0.75);
+            border: 1.5px solid #00a8ff;
+            border-radius: 10px;
+            padding: 15px;
+            max-height: 400px;
+            overflow-y: auto;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 12px;
         }
         .status-row {
-            display: flex; justify-content: space-between; padding: 6px 0;
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 0;
             border-bottom: 1px solid rgba(255,255,255,0.1);
+            gap: 8px;
+            word-break: break-word;
         }
-        .badge-active { color: #2ecc71; font-weight: bold; }
-        .badge-inactive { color: #e74c3c; font-weight: bold; }
+        .badge-active {
+            color: #2ecc71;
+            font-weight: bold;
+            white-space: nowrap;
+        }
+        .badge-inactive {
+            color: #e74c3c;
+            font-weight: bold;
+            white-space: nowrap;
+        }
         .watermark {
-            margin-top: 20px; font-size: 0.85rem; color: rgba(255, 255, 255, 0.6);
-            font-weight: bold; text-align: center;
+            margin-top: 15px;
+            font-size: 0.85rem;
+            color: rgba(255, 255, 255, 0.6);
+            font-weight: bold;
+            text-align: center;
         }
-        .watermark a { color: #ffa500; text-decoration: none; }
+        .watermark a {
+            color: #ffa500;
+            text-decoration: none;
+        }
     </style>
+</head>
+<body>
+    <div class="overlay"></div>
+    <div class="container">
+        <div class="header">
             <h1>VLESS VMESS TROJAN CLASH GRPC</h1>
         </div>
         <div class="bug-indicator">
             <strong>Active Server/Bug:</strong> <span id="currentBugLabel">${hostName} (Default)</span>
-            <button class="button" style="margin-left: 10px;" onclick="resetBug()">Reset Default</button>
+            <button class="button" style="margin-left: 8px;" onclick="resetBug()">Reset Default</button>
         </div>
         
         <div class="nav-buttons">
@@ -1267,6 +1412,7 @@ function parseTrojanHeader(buf) {
   return { hasError: false, addressRemote, portRemote, rawClientData: data.slice(portIdx + 4), responseHeader: null, isUDP };
 }
 
+
 /* ---------- MULTI-PROTOCOL WEBSOCKET (VLESS + VMESS + TROJAN) ---------- */
 
 async function vlessOverWSHandler(request) {
@@ -1301,30 +1447,42 @@ async function vlessOverWSHandler(request) {
               return;
             }
 
-            const buf = new Uint8Array(chunk);
-            let parsed = await tryParseVMess(buf);
+            const rawBuffer = chunk instanceof ArrayBuffer
+              ? chunk
+              : chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength);
+            const buf = new Uint8Array(rawBuffer);
 
-            if (!parsed) {
-              if (buf.byteLength >= 62 && buf.at(56) === 0x0d && buf.at(57) === 0x0a) {
-                parsed = parseTrojanHeader(buf);
-              } else {
-                const vlessRes = processVlessHeader(chunk);
-                if (vlessRes.hasError) {
-                  parsed = vlessRes;
-                } else {
-                  parsed = {
-                    hasError: false,
-                    addressRemote: vlessRes.addressRemote,
-                    portRemote: vlessRes.portRemote,
-                    rawClientData: chunk.slice(vlessRes.rawDataIndex),
-                    responseHeader: new Uint8Array([vlessRes.vlessVersion.at(0), 0]),
-                    isUDP: vlessRes.isUDP,
-                  };
-                }
+            let parsed = null;
+
+            // 1. Cek VLESS terlebih dahulu (version 0x00 dan panjang minimal 24 byte)
+            if (buf.byteLength >= 24 && buf[0] === 0x00) {
+              const vlessRes = processVlessHeader(rawBuffer);
+              if (!vlessRes.hasError) {
+                parsed = {
+                  hasError: false,
+                  addressRemote: vlessRes.addressRemote,
+                  portRemote: vlessRes.portRemote,
+                  rawClientData: rawBuffer.slice(vlessRes.rawDataIndex),
+                  responseHeader: new Uint8Array([vlessRes.vlessVersion[0], 0]),
+                  isUDP: vlessRes.isUDP,
+                };
               }
             }
 
-            if (parsed.hasError) throw new Error(parsed.message);
+            // 2. Jika bukan VLESS, cek Trojan (CRLF di byte 56-57)
+            if (!parsed && buf.byteLength >= 62 && buf[56] === 0x0d && buf[57] === 0x0a) {
+              parsed = parseTrojanHeader(buf);
+            }
+
+            // 3. Jika bukan keduanya, cek VMess AEAD
+            if (!parsed) {
+              parsed = await tryParseVMess(buf);
+            }
+
+            if (!parsed || parsed.hasError) {
+              throw new Error(parsed ? parsed.message : 'Unsupported protocol or invalid header');
+            }
+
             address = parsed.addressRemote;
             portWithRandomLog = `${parsed.portRemote}--${Math.random()} ${parsed.isUDP ? 'udp ' : 'tcp '}`;
 
@@ -1342,6 +1500,7 @@ async function vlessOverWSHandler(request) {
               udpStreamWrite(parsed.rawClientData);
               return;
             }
+
             handleTCPOutBound(
               remoteSocketWapper,
               parsed.addressRemote,
@@ -1410,6 +1569,8 @@ async function handleTCPOutBound(
     await retry();
   }
 }
+
+
 
 function makeReadableWebSocketStream(webSocketServer, earlyDataHeader, log) {
   let readableStreamCancel = false;
