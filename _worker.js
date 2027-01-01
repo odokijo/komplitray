@@ -133,6 +133,8 @@ async function updateRandomProxy() {
   } catch (_) {}
 }
 
+
+
 /* ---------- MAIN WORKER ---------- */
 
 export default {
@@ -140,8 +142,8 @@ export default {
     try {
       const url = new URL(request.url);
       const upgradeHeader = request.headers.get('Upgrade');
-      proxyIP = undefined;
-      proxyPort = undefined;
+      let currentProxyIP = undefined;
+      let currentProxyPort = undefined;
 
       if (url.pathname === '/') {
         try {
@@ -170,26 +172,26 @@ export default {
         } else {
           updateRandomProxy();
         }
-        proxyIP = randomProxy;
-        proxyPort = randomProxyPort;
-        return await vlessOverWSHandler(request);
+        currentProxyIP = randomProxy;
+        currentProxyPort = randomProxyPort;
+        return await vlessOverWSHandler(request, currentProxyIP, currentProxyPort);
       }
 
       for (const entry of listProxy) {
         if (url.pathname === entry.path || url.pathname.startsWith(entry.path + '/')) {
-          proxyIP = entry.proxy;
-          proxyPort = entry.port;
+          currentProxyIP = entry.proxy;
+          currentProxyPort = entry.port;
           break;
         }
       }
 
-      if (upgradeHeader === 'websocket' && proxyIP) {
-        return await vlessOverWSHandler(request);
+      if (upgradeHeader === 'websocket' && currentProxyIP) {
+        return await vlessOverWSHandler(request, currentProxyIP, currentProxyPort);
       }
 
       const contentType = request.headers.get('content-type') || '';
-      if (contentType.startsWith('application/grpc') && proxyIP) {
-        return await vlessOverGRPCHandler(request);
+      if (contentType.startsWith('application/grpc') && currentProxyIP) {
+        return await vlessOverGRPCHandler(request, currentProxyIP, currentProxyPort);
       }
 
       if (url.pathname === '/allstatus') {
@@ -242,12 +244,12 @@ export default {
         }
       }
 
-      if (proxyIP) {
-        const data = await checkProxyStatus(proxyIP, proxyPort);
+      if (currentProxyIP) {
+        const data = await checkProxyStatus(currentProxyIP, currentProxyPort);
         if (data) {
           const result = {
-            ip: data.ip || proxyIP,
-            port: data.port || proxyPort,
+            ip: data.ip || currentProxyIP,
+            port: data.port || currentProxyPort,
             proxyStatus: data.proxyip === true ? 'ACTIVE' : 'INACTIVE',
             delay: data.delay || null,
             asOrganization: data.asOrganization || null,
@@ -267,6 +269,9 @@ export default {
     }
   },
 };
+
+
+
 
 function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) =>
@@ -1415,7 +1420,7 @@ function parseTrojanHeader(buf) {
 
 /* ---------- MULTI-PROTOCOL WEBSOCKET (VLESS + VMESS + TROJAN) ---------- */
 
-async function vlessOverWSHandler(request) {
+async function vlessOverWSHandler(request, proxyIP, proxyPort) {
   try {
     const webSocketPair = new WebSocketPair();
     const [client, webSocket] = Object.values(webSocketPair);
@@ -1454,7 +1459,7 @@ async function vlessOverWSHandler(request) {
 
             let parsed = null;
 
-            // 1. Cek VLESS terlebih dahulu (version 0x00 dan panjang minimal 24 byte)
+            // 1. Cek VLESS
             if (buf.byteLength >= 24 && buf[0] === 0x00) {
               const vlessRes = processVlessHeader(rawBuffer);
               if (!vlessRes.hasError) {
@@ -1469,18 +1474,18 @@ async function vlessOverWSHandler(request) {
               }
             }
 
-            // 2. Jika bukan VLESS, cek Trojan (CRLF di byte 56-57)
+            // 2. Cek Trojan
             if (!parsed && buf.byteLength >= 62 && buf[56] === 0x0d && buf[57] === 0x0a) {
               parsed = parseTrojanHeader(buf);
             }
 
-            // 3. Jika bukan keduanya, cek VMess AEAD
+            // 3. Cek VMess
             if (!parsed) {
               parsed = await tryParseVMess(buf);
             }
 
             if (!parsed || parsed.hasError) {
-              throw new Error(parsed ? parsed.message : 'Unsupported protocol or invalid header');
+              throw new Error(parsed ? parsed.message : 'Unsupported protocol');
             }
 
             address = parsed.addressRemote;
@@ -1508,7 +1513,9 @@ async function vlessOverWSHandler(request) {
               parsed.rawClientData,
               webSocket,
               parsed.responseHeader,
-              log
+              log,
+              proxyIP,
+              proxyPort
             );
           },
           close() { log(`readableWebSocketStream is close`); },
@@ -1528,10 +1535,11 @@ async function vlessOverWSHandler(request) {
 
 async function handleTCPOutBound(
   remoteSocket, addressRemote, portRemote,
-  rawClientData, webSocket, responseHeader, log
+  rawClientData, webSocket, responseHeader, log,
+  proxyIP, proxyPort
 ) {
   async function connectAndWrite(address, port) {
-    const tcpSocket = connect({ hostname: address, port });
+    const tcpSocket = connect({ hostname: address, port: Number(port) });
     remoteSocket.value = tcpSocket;
     log(`connected to ${address}:${port}`);
     const writer = tcpSocket.writable.getWriter();
